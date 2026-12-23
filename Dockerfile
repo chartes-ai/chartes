@@ -1,7 +1,7 @@
 # Multi-stage production Dockerfile for Chartes (https://chartes.ai)
 # Bundles the single Go server + Vite/React/shadcn studio + Office (.pptx/.docx) runtimes.
 
-FROM golang:1.23-bookworm AS go-builder
+FROM golang:1.24-bookworm AS go-builder
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download || true
