@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -645,8 +645,8 @@ CHARTES_TOKEN=replace-with-token chartes mcp --url http://localhost:4200`,
   ghcr.io/chartes-ai/chartes:latest`
 };
 
-// Theme toggle (dark default matches the real Chartes workspace)
-const savedTheme = localStorage.getItem('chartes_site_theme') || 'dark';
+// Theme toggle (light default, dark toggle persisted)
+const savedTheme = localStorage.getItem('chartes_site_theme') || 'light';
 document.documentElement.setAttribute('data-theme', savedTheme);
 document.getElementById('themeBtn').addEventListener('click', () => {
   const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
