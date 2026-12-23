@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: chartes
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: chartes-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: PORT
+        value: "4200"
+      - key: CHARTES_TOKEN
+        generateValue: true
+      - key: PUBLIC_URL
+        sync: false

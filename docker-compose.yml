@@ -1,0 +1,20 @@
+services:
+  chartes:
+    build: .
+    container_name: chartes
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4200}:4200"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "4200"
+      PUBLIC_URL: "${PUBLIC_URL:-http://localhost:4200}"
+      CHARTES_TOKEN: "${CHARTES_TOKEN:-change-me-access-code}"
+      CHARTES_DEMO: "${CHARTES_DEMO:-true}"
+    volumes:
+      - chartes_data:/data
+
+volumes:
+  chartes_data:

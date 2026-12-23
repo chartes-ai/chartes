@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.17",
+  "version": "1.0.0",
+  "id": "00000000-0000-4000-8000-000000004200",
+  "developer": {
+    "name": "Your Organization",
+    "websiteUrl": "https://artifacts.example.com",
+    "privacyUrl": "https://artifacts.example.com/privacy",
+    "termsOfUseUrl": "https://artifacts.example.com/terms"
+  },
+  "name": {
+    "short": "AI Workspace",
+    "full": "Portable AI Artifacts, Docs, Sheets & Decks"
+  },
+  "description": {
+    "short": "Vendor-agnostic interactive apps, live spreadsheets, documents, and decks.",
+    "full": "Create, edit, and share interactive calculators, formula spreadsheets (.xlsx), documents (.docx), and presentations (.pptx) using any AI model or subscription, saved in OneDrive, SharePoint, Google Drive, or local storage."
+  },
+  "staticTabs": [
+    {
+      "entityId": "workspace",
+      "name": "Workspace",
+      "contentUrl": "https://artifacts.example.com/",
+      "websiteUrl": "https://artifacts.example.com/",
+      "scopes": ["personal"]
+    }
+  ],
+  "configurableTabs": [
+    {
+      "configurationUrl": "https://artifacts.example.com/",
+      "canUpdateConfiguration": true,
+      "scopes": ["team", "groupchat"]
+    }
+  ],
+  "validDomains": [
+    "artifacts.example.com"
+  ]
+}

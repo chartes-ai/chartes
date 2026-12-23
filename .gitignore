@@ -1,0 +1,22 @@
+# Binaries & build outputs
+chartes
+bin/
+dist/
+*.exe
+*.out
+
+# Local data & secrets
+.env
+data/
+*.sqlite
+*.db
+*.token
+
+# Node dependencies
+node_modules/
+npm-debug.log*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
