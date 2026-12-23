@@ -51,7 +51,7 @@ Every AI vendor is building a walled garden for generated work (Claude Artifacts
 
 Chartes decouples the deliverable from the AI vendor:
 - **Start in Claude, refine in ChatGPT or a local model** — same URL, same version history, same lineage.
-- **Native Office files, not just HTML:** Compile real Excel workbooks with live single-sheet and cross-sheet formulas (`.xlsx`), 16:9 editable slide decks (`.pptx`), and formatted docs (`.docx`) natively in Go.
+- **Native Office files, not just HTML:** Compile real Excel workbooks with live single-sheet and cross-sheet formulas (`.xlsx`) natively in pure Go, plus editable 16:9 slide decks (`.pptx`) and formatted docs (`.docx`) using the bundled Node studio runtime (`pptxgenjs`/`docx`) in Docker with built-in pure-Go OOXML fallbacks in standalone binary mode.
 - **Inline MCP Apps (`ui://chartes/canvas`):** Renders live interactive canvases directly inside MCP App hosts over Streamable HTTP or stdio with OAuth 2.1 + PKCE and compact payloads.
 - **Enterprise-ready from day one:** Microsoft Entra ID (`tid` tenant allowlist + `/common/v2.0`), Google Workspace (`hd` org allowlist blocking consumer `@gmail.com`), native browser OIDC Authorization Code + PKCE sign-in, Space-level RBAC, scoped MCP keys (`ka_live_*`), and immutable audit logs.
 - **Zero-dependency self-hosting:** One Go binary (plus optional Node studio runtime for Vite/React & Office compilation). No mandatory Postgres, Redis, or Kubernetes cluster just to get started.
