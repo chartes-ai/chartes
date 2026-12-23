@@ -75,7 +75,6 @@ code,pre{font-family:var(--mono)}
 .mode-btn{height:28px;padding:0 12px;border-radius:6px;border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:500;display:inline-flex;align-items:center;gap:6px;transition:all .14s}
 .mode-btn:hover{color:var(--ink)}
 .mode-btn.on{background:var(--cta-bg);color:var(--cta-fg)}
-.mode-btn .dot{width:6px;height:6px;border-radius:50%;background:var(--acc)}
 
 .nav-r{display:flex;align-items:center;gap:8px}
 .nav-link{font-size:13px;color:var(--muted);font-weight:500;padding:0 8px;transition:color .12s}
@@ -114,8 +113,7 @@ code,pre{font-family:var(--mono)}
 .hero-right{padding:44px 0 44px 36px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;min-width:0}
 .agent-card{background:var(--panel);border:1px solid var(--line-hi);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
 .agent-card-h{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
-.agent-card-h span{font-family:var(--mono);font-size:11.5px;font-weight:500;color:var(--ink);display:inline-flex;align-items:center;gap:7px}
-.agent-card-h i{width:7px;height:7px;border-radius:50%;background:var(--acc);display:inline-block}
+.agent-card-h span{font-family:var(--mono);font-size:11.5px;font-weight:500;color:var(--ink)}
 .agent-card-b{padding:14px;display:flex;flex-direction:column;gap:12px}
 .agent-card-b p{font-size:12.5px;color:var(--muted);line-height:1.5}
 .agent-prompt{background:var(--code-bg);border:1px solid var(--line);border-radius:7px;padding:11px 12px;font-family:var(--mono);font-size:11.5px;line-height:1.55;color:var(--code-fg);white-space:pre-wrap;word-break:break-word}
@@ -235,7 +233,7 @@ code,pre{font-family:var(--mono)}
 
     <div class="mode-sw" role="tablist" aria-label="Audience mode">
       <button class="mode-btn on" id="modeHuman" role="tab" aria-selected="true" onclick="setAudience('human')">For Humans</button>
-      <button class="mode-btn" id="modeAgents" role="tab" aria-selected="false" onclick="setAudience('agents')"><span class="dot"></span>For AI Agents</button>
+      <button class="mode-btn" id="modeAgents" role="tab" aria-selected="false" onclick="setAudience('agents')">For AI Agents</button>
     </div>
 
     <div class="nav-r">
@@ -271,7 +269,7 @@ code,pre{font-family:var(--mono)}
       <div class="hero-right">
         <div class="agent-card">
           <div class="agent-card-h">
-            <span><i></i>FOR AI AGENTS</span>
+            <span>FOR AI AGENTS</span>
             <button type="button" class="copymini" id="copyAgentPromptBtn">Copy prompt</button>
           </div>
           <div class="agent-card-b">
@@ -382,17 +380,18 @@ code,pre{font-family:var(--mono)}
           <div class="mono-lbl"><b>03</b> / DEPLOY ANYWHERE</div>
           <h2>Up in ten seconds. Ready for production.</h2>
         </div>
-        <p>Multi-arch GHCR images (<code>amd64</code>/<code>arm64</code>), single binaries, Helm chart, Kustomize, AWS &amp; GCP Terraform, and Railway.</p>
+        <p>Multi-arch GHCR images (<code>amd64</code>/<code>arm64</code>) and single binaries for <b>Railway</b>, <b>Hetzner</b>, <b>Docker</b>, <b>Kubernetes / Helm</b>, <b>AWS</b>, <b>GCP</b>, <b>Fly.io</b>, <b>Render</b>, and <b>Vercel</b> (static/edge frontend).</p>
       </div>
 
       <div class="term">
         <div class="term-bar">
           <div class="term-tabs">
             <button class="dtab on" data-code="docker">Docker (10s)</button>
-            <button class="dtab" data-code="compose">Docker Compose</button>
+            <button class="dtab" data-code="railway">Railway</button>
+            <button class="dtab" data-code="hetzner">Hetzner VPS</button>
             <button class="dtab" data-code="helm">Kubernetes / Helm</button>
+            <button class="dtab" data-code="vercel">Vercel + API</button>
             <button class="dtab" data-code="mcp">Connect MCP</button>
-            <button class="dtab" data-code="binary">Single Binary</button>
           </div>
           <button type="button" class="copymini" id="copyCodeBtn">Copy</button>
         </div>
@@ -411,7 +410,7 @@ code,pre{font-family:var(--mono)}
           <p>Everything shown on this page — all 7 studios, MCP Apps, Office compilers, Entra/Google SSO, and cloud storage sync — is open source under Apache 2.0.</p>
           <ul class="chklist">
             <li>Pre-built Linux, macOS &amp; Windows binaries + multi-arch GHCR</li>
-            <li>Helm chart, Kustomize, AWS ECS/App Runner &amp; GCP Cloud Run packs</li>
+            <li>Turnkey setups for Railway, Hetzner, Docker, Helm, AWS &amp; GCP</li>
             <li>Read-only public demo mode (<code>CHARTES_DEMO_READONLY=true</code>)</li>
           </ul>
           <div style="margin-top:auto;padding-top:10px;display:flex;gap:10px;flex-wrap:wrap">
@@ -595,31 +594,46 @@ docker run --rm -p 4200:4200 \\
   ghcr.io/chartes-ai/chartes:latest
 
 # Open http://localhost:4200`,
-  compose: `git clone https://github.com/chartes-ai/chartes.git
-cd chartes
-cp .env.example .env
-# Set CHARTES_TOKEN in .env
-docker compose up -d`,
+  railway: `# Railway (zero build minutes — pull the pre-built multi-arch GHCR image)
+# 1. New Project -> Deploy a Docker Image:
+ghcr.io/chartes-ai/chartes:latest
+
+# 2. Mount a Railway Volume at /data and set env vars:
+PORT=4200
+PUBLIC_URL=https://your-app.up.railway.app
+CHARTES_TOKEN=replace-with-strong-token
+CHARTES_DEMO=true`,
+  hetzner: `# Hetzner Cloud (~€4/mo CPX11/CX22 — single container + automatic HTTPS via Caddy)
+docker run -d --name chartes --restart unless-stopped \\
+  -p 127.0.0.1:4200:4200 -v /var/lib/chartes:/data \\
+  -e PUBLIC_URL=https://workspace.yourdomain.com \\
+  -e CHARTES_TOKEN=replace-with-strong-token \\
+  ghcr.io/chartes-ai/chartes:latest
+
+# Caddyfile:
+# workspace.yourdomain.com { reverse_proxy 127.0.0.1:4200 }`,
   helm: `helm install chartes ./deploy/helm/chartes \\
   --namespace chartes --create-namespace \\
   --set config.publicUrl=https://chartes.example.com \\
   --set secrets.token=replace-with-strong-token \\
   --set config.s3Bucket=my-deliverables-bucket \\
   --set ingress.enabled=true`,
+  vercel: `# Vercel: host a custom landing page or embedded portal on Vercel,
+# proxying API/MCP/artifact routes to Chartes on Railway, Hetzner, or K8s:
+# vercel.json
+{
+  "rewrites": [
+    { "source": "/a/:path*", "destination": "https://your-chartes-host/a/:path*" },
+    { "source": "/mcp",      "destination": "https://your-chartes-host/mcp" }
+  ]
+}`,
   mcp: `# Streamable HTTP MCP (Claude Web/Desktop, ChatGPT, Cursor, VS Code)
 URL:    https://your-chartes-host/mcp
 Auth:   OAuth 2.1 + PKCE  (or Authorization: Bearer $CHARTES_TOKEN)
 Skill:  https://chartes.ai/SKILL.md
 
 # Or stdio proxy for local CLI agents:
-CHARTES_TOKEN=$TOKEN chartes mcp --url http://localhost:4200`,
-  binary: `# Download pre-built binary from github.com/chartes-ai/chartes/releases
-# or build from source:
-go build -o chartes ./cmd/chartes
-CHARTES_TOKEN=dev-secret ./chartes serve \\
-  --listen 127.0.0.1:4200 \\
-  --data ./data \\
-  --demo`
+CHARTES_TOKEN=$TOKEN chartes mcp --url http://localhost:4200`
 };
 
 const AGENT_CFGS = {

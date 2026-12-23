@@ -34,4 +34,4 @@ docker run --rm -p 4200:4200 \
 
 ## Enterprise & Self-Hosting
 - Auth & SSO: Microsoft Entra ID (`CHARTES_OIDC_ALLOWED_TENANT_IDS` + `/common/v2.0`), Google Workspace (`CHARTES_OIDC_ALLOWED_HOSTED_DOMAINS`), native browser OIDC PKCE (`/auth/oidc/login`), upstream MCP Gateway trust (`TrustedProxyCIDRs`, `X-Gateway-Secret`), Space RBAC, scoped MCP keys (`ka_live_*`), immutable audit logs.
-- Deploy targets: Docker / Compose, Kubernetes Helm chart (`deploy/helm/chartes`), Kustomize (`deploy/k8s`), AWS ECS / App Runner Terraform (`deploy/aws`), GCP Cloud Run / GKE Terraform (`deploy/gcp`), Railway (`deploy/railway`).
+- Deploy targets: Railway (`deploy/railway`), Hetzner VPS (Docker + Caddy), Docker / Compose, Kubernetes Helm chart (`deploy/helm/chartes`), Kustomize (`deploy/k8s`), AWS ECS / App Runner Terraform (`deploy/aws`), GCP Cloud Run / GKE Terraform (`deploy/gcp`), Fly.io, Render, and Vercel (static/edge frontend rewrites).
