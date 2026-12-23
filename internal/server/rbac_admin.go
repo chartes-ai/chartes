@@ -198,7 +198,7 @@ func (rm *RBACManager) load() {
 		rm.policy = sanitizePolicy(st.Policy)
 	}
 	if !st.SSO.UpdatedAt.IsZero() || st.SSO.IssuerURL != "" || st.SSO.JWKSURL != "" || st.SSO.TrustProxyHeaders || st.SSO.GatewaySecretHash != "" {
-		rm.sso = sanitizeSSOConfig(st.SSO, st.SSO, "")
+		rm.sso = sanitizeSSOConfig(st.SSO, st.SSO, "", "")
 	}
 }
 
@@ -303,22 +303,26 @@ func (rm *RBACManager) SSO() SSOConfig {
 	defer rm.mu.RUnlock()
 	out := rm.sso
 	out.HasGatewaySecret = out.GatewaySecretHash != ""
+	out.HasClientSecret = out.ClientSecret != ""
+	out.BrowserLoginEnabled = out.Enabled && out.ClientID != "" && out.IssuerURL != ""
 	return out
 }
 
 func (rm *RBACManager) SSOPublic() SSOConfig {
 	out := rm.SSO()
 	out.GatewaySecretHash = ""
+	out.ClientSecret = ""
 	return out
 }
 
-func (rm *RBACManager) SetSSO(in SSOConfig, newGatewaySecret string) (SSOConfig, error) {
+func (rm *RBACManager) SetSSO(in SSOConfig, newGatewaySecret, newClientSecret string) (SSOConfig, error) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	rm.sso = sanitizeSSOConfig(in, rm.sso, newGatewaySecret)
+	rm.sso = sanitizeSSOConfig(in, rm.sso, newGatewaySecret, newClientSecret)
 	err := rm.saveLocked()
 	out := rm.sso
 	out.GatewaySecretHash = ""
+	out.ClientSecret = ""
 	return out, err
 }
 
@@ -1001,12 +1005,17 @@ func (s *Server) handleAdminHTTP(w http.ResponseWriter, r *http.Request) bool {
 			var body struct {
 				SSOConfig
 				GatewaySecret string `json:"gateway_secret"`
+				NewClientSec  string `json:"new_client_secret"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&body); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
 				return true
 			}
-			saved, err := s.rbac.SetSSO(body.SSOConfig, body.GatewaySecret)
+			clientSec := body.NewClientSec
+			if clientSec == "" {
+				clientSec = body.ClientSecret
+			}
+			saved, err := s.rbac.SetSSO(body.SSOConfig, body.GatewaySecret, clientSec)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 				return true

@@ -1420,7 +1420,11 @@ textarea.code{flex:1;width:100%;background:var(--code-bg);color:var(--ink);borde
 <div class="modalbg" id="authmodal" onclick="if(event.target===this)closeModal('authmodal')">
   <div class="modal" style="width:min(380px,100%)">
     <h3>Unlock workspace</h3>
-    <p class="sub">Enter your access code to continue.</p>
+    <p class="sub">Sign in with your organization SSO or enter your access code.</p>
+    <div id="authsso" style="display:none;flex-direction:column;gap:8px;margin-bottom:8px">
+      <a id="authssobtn" href="/auth/oidc/login" class="btn pri" style="width:100%;justify-content:center;text-decoration:none">Sign in with SSO</a>
+      <div style="text-align:center;font-size:11.5px;color:var(--muted)">or use an access code</div>
+    </div>
     <input id="authinput" type="password" placeholder="Access code" onkeydown="if(event.key==='Enter')submitAuth()">
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button class="btn ghost" onclick="closeModal('authmodal')">Cancel</button>
@@ -2034,6 +2038,16 @@ function askAuthModal(){
   return new Promise(resolve => {
     AUTH_RESOLVER = resolve;
     document.getElementById('authinput').value = '';
+    const ssoBox = document.getElementById('authsso');
+    const ssoBtn = document.getElementById('authssobtn');
+    if (ssoBox) ssoBox.style.display = 'none';
+    fetch('/api/auth/sso-info').then(r => r.ok ? r.json() : null).then(d => {
+      if (d && d.browser_login && ssoBox && ssoBtn) {
+        ssoBtn.textContent = d.label || 'Sign in with SSO';
+        ssoBtn.href = (d.login_url || '/auth/oidc/login') + '?next=' + encodeURIComponent(location.pathname + location.search);
+        ssoBox.style.display = 'flex';
+      }
+    }).catch(() => {});
     openModal('authmodal');
     setTimeout(() => document.getElementById('authinput').focus(), 60);
   });
@@ -6702,6 +6716,10 @@ async function adminSaveSSO(){
     issuer_url: document.getElementById('adm_sso_issuer')?.value.trim() || '',
     jwks_url: document.getElementById('adm_sso_jwks')?.value.trim() || '',
     audience: document.getElementById('adm_sso_aud')?.value.trim() || '',
+    client_id: document.getElementById('adm_sso_cid')?.value.trim() || '',
+    new_client_secret: document.getElementById('adm_sso_csec')?.value.trim() || '',
+    allowed_tenant_ids: (document.getElementById('adm_sso_tids')?.value || '').split(',').map(s=>s.trim()).filter(Boolean),
+    allowed_hosted_domains: (document.getElementById('adm_sso_hds')?.value || '').split(',').map(s=>s.trim()).filter(Boolean),
     external_auth_server_url: document.getElementById('adm_sso_extauth')?.value.trim() || '',
     user_claim: document.getElementById('adm_sso_uclaim')?.value.trim() || 'email',
     groups_claim: document.getElementById('adm_sso_gclaim')?.value.trim() || 'groups',
@@ -6944,8 +6962,31 @@ function renderAdminConsole(){
             <div class="set-ctrl"><input type="text" class="mono" id="adm_sso_jwks" value="${esc(sso.jwks_url||'')}" placeholder="Auto-discovered"></div>
           </div>
           <div class="set-row">
-            <div class="set-lbl"><b>Audience (Client ID)</b><span>Optional aud claim required on incoming tokens.</span></div>
+            <div class="set-lbl"><b>Audience (API App ID)</b><span>Optional aud claim required on incoming tokens (defaults to Client ID).</span></div>
             <div class="set-ctrl"><input type="text" class="mono" id="adm_sso_aud" value="${esc(sso.audience||'')}" placeholder="Optional"></div>
+          </div>
+          <div class="set-row">
+            <div class="set-lbl"><b>Browser OIDC Client ID</b><span>Enables native 1-click Sign in with Microsoft Entra / Google Workspace (PKCE).</span></div>
+            <div class="set-ctrl"><input type="text" class="mono" id="adm_sso_cid" value="${esc(sso.client_id||'')}" placeholder="Entra App Client ID or Google OAuth Client ID"></div>
+          </div>
+          <div class="set-row">
+            <div class="set-lbl"><b>OIDC Client Secret</b><span>${sso.has_client_secret ? 'Saved — leave blank to keep or enter __CLEAR__ to remove.' : 'Required for confidential Google / Entra web apps.'}</span></div>
+            <div class="set-ctrl"><input type="password" class="mono" id="adm_sso_csec" placeholder="${sso.has_client_secret ? '•••••••• (saved)' : 'Optional'}"></div>
+          </div>
+          <div class="set-row">
+            <div class="set-lbl"><b>Allowed Entra Tenant IDs (tid)</b><span>Restrict Microsoft Entra sign-ins &amp; tokens to specific org tenant UUID(s).</span></div>
+            <div class="set-ctrl"><input type="text" class="mono" id="adm_sso_tids" value="${esc((sso.allowed_tenant_ids||[]).join(', '))}" placeholder="e.g. 72f988bf-86f1-41af-91ab-2d7cd011db47"></div>
+          </div>
+          <div class="set-row">
+            <div class="set-lbl"><b>Allowed Google Workspace Orgs (hd)</b><span>Require Google hosted domain (blocks consumer @gmail.com accounts).</span></div>
+            <div class="set-ctrl"><input type="text" class="mono" id="adm_sso_hds" value="${esc((sso.allowed_hosted_domains||[]).join(', '))}" placeholder="e.g. company.com"></div>
+          </div>
+          <div class="set-row">
+            <div class="set-lbl"><b>OIDC Callback Redirect URI</b><span>Register this exact URL in Microsoft Entra ID or Google Cloud Console.</span></div>
+            <div class="set-ctrl">
+              <input type="text" class="mono" readonly value="${esc(location.origin + '/auth/oidc/callback')}">
+              <button class="btn ghost sm" onclick="copyTextSafe('${esc(location.origin + '/auth/oidc/callback')}');toast('Copied callback URI')">Copy</button>
+            </div>
           </div>
           <div class="set-row">
             <div class="set-lbl"><b>RFC 9728 external auth server</b><span>Advertised so MCP clients authenticate via your IdP or gateway.</span></div>

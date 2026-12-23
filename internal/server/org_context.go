@@ -495,6 +495,11 @@ func (s *Server) callerIdentity(r *http.Request) CallerIdentity {
 		groups = cleanStringList(groups)
 	}
 
+	// Merge verified groups from OIDC browser session cookie (Entra ID / OIDC)
+	if _, _, sessGroups := s.sessionIdentity(r); len(sessGroups) > 0 {
+		groups = cleanStringList(append(groups, sessGroups...))
+	}
+
 	// If explicit SSO user / groups / session present, compute RBAC role via directory + GroupRoleRules
 	if user != "" || len(groups) > 0 {
 		defaultRole := RoleEditor

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -10,6 +11,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +229,207 @@ func TestRBACScopedKeysPoliciesAuditAndOIDCSSO(t *testing.T) {
 	aRec := req(http.MethodGet, "/api/admin/audit?format=csv", "", adminHdr)
 	if aRec.Code != 200 || !strings.Contains(aRec.Body.String(), "artifact.certify") || !strings.Contains(aRec.Body.String(), "admin.key.create") {
 		t.Fatalf("audit csv missing expected events: %d %s", aRec.Code, aRec.Body.String())
+	}
+}
+
+func TestEntraTenantIDGoogleHostedDomainAndBrowserOIDCPKCE(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	kid := "org-key-1"
+	nB64 := base64.RawURLEncoding.EncodeToString(rsaKey.N.Bytes())
+	eB64 := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(rsaKey.E)).Bytes())
+
+	signJWT := func(claims map[string]any) string {
+		hB, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": kid})
+		pB, _ := json.Marshal(claims)
+		si := base64.RawURLEncoding.EncodeToString(hB) + "." + base64.RawURLEncoding.EncodeToString(pB)
+		sum := sha256.Sum256([]byte(si))
+		sig, err := rsa.SignPKCS1v15(rand.Reader, rsaKey, crypto.SHA256, sum[:])
+		if err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		return si + "." + base64.RawURLEncoding.EncodeToString(sig)
+	}
+
+	var nextIDToken string
+	var idp *httptest.Server
+	idp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/.well-known/openid-configuration"):
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"issuer":                 idp.URL + "/common/v2.0",
+				"authorization_endpoint": idp.URL + "/oauth2/v2.0/authorize",
+				"token_endpoint":         idp.URL + "/oauth2/v2.0/token",
+				"jwks_uri":               idp.URL + "/jwks",
+			})
+		case r.URL.Path == "/jwks":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"keys": []map[string]string{{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256", "n": nB64, "e": eB64}},
+			})
+		case r.URL.Path == "/oauth2/v2.0/token":
+			_ = r.ParseForm()
+			if r.FormValue("code_verifier") == "" || r.FormValue("code") == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"id_token": nextIDToken, "access_token": "at-demo"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer idp.Close()
+
+	st, err := store.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	srv := New(st, nil, "root-admin-secret", "https://chartes.example.com")
+
+	// 1. Microsoft Entra ID multi-tenant issuer + strict allowed_tenant_ids (tid)
+	entraTenant := "72f988bf-86f1-41af-91ab-2d7cd011db47"
+	entraCfg := SSOConfig{
+		Enabled:          true,
+		ProviderPreset:   "entra",
+		IssuerURL:        idp.URL + "/common/v2.0",
+		JWKSURL:          idp.URL + "/jwks",
+		ClientID:         "entra-app-client-123",
+		AllowedTenantIDs: []string{entraTenant},
+		UserClaim:        "preferred_username",
+		GroupsClaim:      "groups",
+	}
+	if _, err := srv.rbac.SetSSO(entraCfg, "", "entra-secret"); err != nil {
+		t.Fatalf("SetSSO entra: %v", err)
+	}
+	// Wrong tenant ID MUST fail
+	badEntraJWT := signJWT(map[string]any{
+		"iss":                idp.URL + "/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/v2.0",
+		"aud":                "entra-app-client-123",
+		"tid":                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+		"preferred_username": "intruder@othercorp.com",
+		"exp":                time.Now().Add(time.Hour).Unix(),
+	})
+	if _, err := srv.oidc.VerifyBearer(context.Background(), srv.rbac.SSO(), badEntraJWT); err == nil {
+		t.Fatalf("expected wrong Entra tid to be rejected")
+	}
+	// Matching tenant ID MUST pass (even with /common/v2.0 configured issuer!)
+	goodEntraJWT := signJWT(map[string]any{
+		"iss":                idp.URL + "/" + entraTenant + "/v2.0",
+		"aud":                "entra-app-client-123",
+		"tid":                entraTenant,
+		"preferred_username": "alice@acme.com",
+		"groups":             []string{"entra-finance-group"},
+		"exp":                time.Now().Add(time.Hour).Unix(),
+	})
+	verified, err := srv.oidc.VerifyBearer(context.Background(), srv.rbac.SSO(), goodEntraJWT)
+	if err != nil || verified.Email != "alice@acme.com" || verified.TenantID != entraTenant {
+		t.Fatalf("expected valid Entra tid token to pass, got err=%v verified=%+v", err, verified)
+	}
+
+	// 2. Full Browser OIDC Authorization Code + PKCE login flow
+	// Verify /api/auth/sso-info advertises Entra browser login without leaking client_secret
+	infoRec := httptest.NewRecorder()
+	srv.ServeHTTP(infoRec, httptest.NewRequest(http.MethodGet, "/api/auth/sso-info", nil))
+	if infoRec.Code != http.StatusOK || !strings.Contains(infoRec.Body.String(), `"browser_login":true`) || strings.Contains(infoRec.Body.String(), "entra-secret") {
+		t.Fatalf("unexpected /api/auth/sso-info: %d %s", infoRec.Code, infoRec.Body.String())
+	}
+	if pub := srv.rbac.SSOPublic(); pub.ClientSecret != "" || !pub.HasClientSecret {
+		t.Fatalf("SSOPublic must scrub client_secret and set HasClientSecret: %+v", pub)
+	}
+
+	// Start /auth/oidc/login -> captures state cookie + redirect URL with state/nonce/PKCE
+	loginRec := httptest.NewRecorder()
+	srv.ServeHTTP(loginRec, httptest.NewRequest(http.MethodGet, "/auth/oidc/login?next=/context", nil))
+	if loginRec.Code != http.StatusFound {
+		t.Fatalf("expected 302 from /auth/oidc/login, got %d %s", loginRec.Code, loginRec.Body.String())
+	}
+	locU, err := url.Parse(loginRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse redirect: %v", err)
+	}
+	stateVal := locU.Query().Get("state")
+	nonceVal := locU.Query().Get("nonce")
+	if stateVal == "" || nonceVal == "" || locU.Query().Get("code_challenge_method") != "S256" {
+		t.Fatalf("missing PKCE/state/nonce in auth redirect: %s", locU.String())
+	}
+	stateCookies := loginRec.Result().Cookies()
+
+	// Complete /auth/oidc/callback with matching Entra tid + nonce -> sets rich session cookie with groups!
+	nextIDToken = signJWT(map[string]any{
+		"iss":                idp.URL + "/" + entraTenant + "/v2.0",
+		"aud":                "entra-app-client-123",
+		"tid":                entraTenant,
+		"nonce":              nonceVal,
+		"preferred_username": "alice@acme.com",
+		"groups":             []string{"entra-finance-group"},
+		"exp":                time.Now().Add(time.Hour).Unix(),
+	})
+	cbReq := httptest.NewRequest(http.MethodGet, "/auth/oidc/callback?code=authcode-1&state="+url.QueryEscape(stateVal), nil)
+	for _, ck := range stateCookies {
+		cbReq.AddCookie(ck)
+	}
+	cbRec := httptest.NewRecorder()
+	srv.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusFound || cbRec.Header().Get("Location") != "/context" {
+		t.Fatalf("expected 302 -> /context on OIDC callback, got %d loc=%q body=%s", cbRec.Code, cbRec.Header().Get("Location"), cbRec.Body.String())
+	}
+	// Verify issued session cookie carries Alice's email + Entra group into /api/auth/me!
+	meReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	for _, ck := range cbRec.Result().Cookies() {
+		if ck.MaxAge > 0 {
+			meReq.AddCookie(ck)
+		}
+	}
+	meRec := httptest.NewRecorder()
+	srv.ServeHTTP(meRec, meReq)
+	if !strings.Contains(meRec.Body.String(), `"user":"alice@acme.com"`) || !strings.Contains(meRec.Body.String(), `"entra-finance-group"`) {
+		t.Fatalf("expected session cookie to carry email + Entra group, got: %s", meRec.Body.String())
+	}
+
+	// 3. Google Workspace hosted domain (hd) enforcement — blocks consumer @gmail.com!
+	googleCfg := SSOConfig{
+		Enabled:              true,
+		ProviderPreset:       "google",
+		IssuerURL:            idp.URL,
+		JWKSURL:              idp.URL + "/jwks",
+		ClientID:             "google-client-456.apps.googleusercontent.com",
+		AllowedHostedDomains: []string{"acme.com"},
+	}
+	if _, err := srv.rbac.SetSSO(googleCfg, "", "google-secret"); err != nil {
+		t.Fatalf("SetSSO google: %v", err)
+	}
+	// Consumer Gmail (no hd claim) MUST be rejected!
+	gmailJWT := signJWT(map[string]any{
+		"iss":   idp.URL,
+		"aud":   "google-client-456.apps.googleusercontent.com",
+		"email": "random@gmail.com",
+		"exp":   time.Now().Add(time.Hour).Unix(),
+	})
+	if _, err := srv.oidc.VerifyBearer(context.Background(), srv.rbac.SSO(), gmailJWT); err == nil {
+		t.Fatalf("expected consumer @gmail.com (missing hd claim) to be rejected!")
+	}
+	// External Workspace domain (hd: rival.com) MUST be rejected!
+	rivalJWT := signJWT(map[string]any{
+		"iss":   idp.URL,
+		"aud":   "google-client-456.apps.googleusercontent.com",
+		"email": "bob@rival.com",
+		"hd":    "rival.com",
+		"exp":   time.Now().Add(time.Hour).Unix(),
+	})
+	if _, err := srv.oidc.VerifyBearer(context.Background(), srv.rbac.SSO(), rivalJWT); err == nil {
+		t.Fatalf("expected rival Google Workspace hd to be rejected!")
+	}
+	// Matching Google Workspace org (hd: acme.com) MUST pass!
+	acmeGoogleJWT := signJWT(map[string]any{
+		"iss":   idp.URL,
+		"aud":   "google-client-456.apps.googleusercontent.com",
+		"email": "carol@acme.com",
+		"hd":    "acme.com",
+		"exp":   time.Now().Add(time.Hour).Unix(),
+	})
+	gv, err := srv.oidc.VerifyBearer(context.Background(), srv.rbac.SSO(), acmeGoogleJWT)
+	if err != nil || gv.Email != "carol@acme.com" || gv.HostedDomain != "acme.com" {
+		t.Fatalf("expected acme.com Google Workspace token to pass, got err=%v gv=%+v", err, gv)
 	}
 }

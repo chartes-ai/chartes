@@ -1673,6 +1673,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Native browser OIDC SSO (Entra ID, Google Workspace, Okta, Auth0 — always open before private-mode gate)
+	if s.handleBrowserOIDC(w, r) {
+		return
+	}
+
 	// Streamable HTTP MCP endpoint (/mcp) — OAuth 2.1 + Bearer token gated
 	if path == "/mcp" {
 		w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id")

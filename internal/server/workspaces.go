@@ -227,6 +227,85 @@ func (tm *TenantManager) SignSession(email string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(payload + "|" + sig))
 }
 
+func (tm *TenantManager) SignRichSession(email, orgID string, groups []string) string {
+	b, _ := json.Marshal(struct {
+		E   string   `json:"e"`
+		O   string   `json:"o,omitempty"`
+		G   []string `json:"g,omitempty"`
+		Exp int64    `json:"exp"`
+	}{
+		E:   strings.ToLower(strings.TrimSpace(email)),
+		O:   strings.TrimSpace(orgID),
+		G:   groups,
+		Exp: time.Now().Add(30 * 24 * time.Hour).Unix(),
+	})
+	body := "v2." + base64.RawURLEncoding.EncodeToString(b)
+	mac := hmac.New(sha256.New, tm.secret)
+	mac.Write([]byte(body))
+	return body + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (tm *TenantManager) VerifySessionRich(cookieVal string) (email, orgID string, groups []string, ok bool) {
+	if strings.HasPrefix(cookieVal, "v2.") {
+		parts := strings.Split(cookieVal, ".")
+		if len(parts) != 3 {
+			return "", "", nil, false
+		}
+		body := parts[0] + "." + parts[1]
+		mac := hmac.New(sha256.New, tm.secret)
+		mac.Write([]byte(body))
+		if !hmac.Equal([]byte(parts[2]), []byte(hex.EncodeToString(mac.Sum(nil)))) {
+			return "", "", nil, false
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+		if err != nil {
+			return "", "", nil, false
+		}
+		var doc struct {
+			E   string   `json:"e"`
+			O   string   `json:"o"`
+			G   []string `json:"g"`
+			Exp int64    `json:"exp"`
+		}
+		if json.Unmarshal(raw, &doc) != nil || doc.E == "" || time.Now().Unix() > doc.Exp {
+			return "", "", nil, false
+		}
+		return doc.E, doc.O, doc.G, true
+	}
+	e, valid := tm.VerifySession(cookieVal)
+	return e, "", nil, valid
+}
+
+func (tm *TenantManager) SignOpaqueCookie(data string, ttl time.Duration) string {
+	exp := time.Now().Add(ttl).Unix()
+	body := fmt.Sprintf("%d.%s", exp, base64.RawURLEncoding.EncodeToString([]byte(data)))
+	mac := hmac.New(sha256.New, tm.secret)
+	mac.Write([]byte(body))
+	return body + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (tm *TenantManager) VerifyOpaqueCookie(cookieVal string) (string, bool) {
+	parts := strings.Split(cookieVal, ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	body := parts[0] + "." + parts[1]
+	mac := hmac.New(sha256.New, tm.secret)
+	mac.Write([]byte(body))
+	if !hmac.Equal([]byte(parts[2]), []byte(hex.EncodeToString(mac.Sum(nil)))) {
+		return "", false
+	}
+	var exp int64
+	if _, err := fmt.Sscanf(parts[0], "%d", &exp); err != nil || time.Now().Unix() > exp {
+		return "", false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
+}
+
 func (tm *TenantManager) VerifySession(cookieVal string) (string, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(cookieVal)
 	if err != nil {
@@ -379,16 +458,21 @@ func (s *Server) handleWorkspacesAndAuthHTTP(w http.ResponseWriter, r *http.Requ
 	return false
 }
 
-func (s *Server) sessionEmail(r *http.Request) string {
+func (s *Server) sessionIdentity(r *http.Request) (email, orgID string, groups []string) {
 	if s.tenants == nil {
-		return ""
+		return "", "", nil
 	}
 	if c, err := r.Cookie("chartes_session"); err == nil && c.Value != "" {
-		if email, ok := s.tenants.VerifySession(c.Value); ok {
-			return email
+		if e, o, g, ok := s.tenants.VerifySessionRich(c.Value); ok {
+			return e, o, g
 		}
 	}
-	return ""
+	return "", "", nil
+}
+
+func (s *Server) sessionEmail(r *http.Request) string {
+	e, _, _ := s.sessionIdentity(r)
+	return e
 }
 
 func (s *Server) activeStore(r *http.Request) (*store.Store, string) {
