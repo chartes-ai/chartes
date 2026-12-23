@@ -1,8 +1,47 @@
 # Chartes
 
-**Own your AI deliverables.** An open-source, single-binary Go workspace and MCP App server that turns **Claude, ChatGPT, Gemini, Cursor, VS Code, or local models** into live interactive apps, real formula Excel/PowerPoint/Word files, ELK diagrams, and whiteboards — synced natively to **OneDrive, SharePoint, Google Drive, Dropbox, and local folders** with zero vendor lock-in.
+**Own your AI deliverables.** An open-source, Apache 2.0, single-binary Go workspace and MCP App server that turns **Claude, ChatGPT, Gemini, Cursor, VS Code, or local models** into live interactive apps, real formula Excel/PowerPoint/Word files, ELK diagrams, and whiteboards — synced natively to **OneDrive, SharePoint, Google Drive, Dropbox, AWS S3/R2, and GCS** with zero vendor lock-in.
 
 > *Chartes (χάρτης)* — ancient Greek for a written sheet, map, or charter.
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-demo.chartes.ai-1E6F5C?style=flat-square)](https://demo.chartes.ai)
+[![Website](https://img.shields.io/badge/Website-chartes.ai-18181B?style=flat-square)](https://chartes.ai)
+[![License](https://img.shields.io/badge/License-Apache%202.0-2563EB?style=flat-square)](LICENSE)
+[![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Fchartes--ai%2Fchartes-0F172A?style=flat-square)](https://github.com/chartes-ai/chartes/pkgs/container/chartes)
+
+---
+
+<p align="center">
+  <img src="docs/media/gallery.png" alt="Chartes Explorer Gallery — interactive apps, spreadsheets, decks, briefs, whiteboards, and ELK diagrams" width="100%" />
+</p>
+
+### Try in 10 Seconds
+
+```bash
+docker run --rm -p 4200:4200 \
+  -e CHARTES_DEMO=true \
+  ghcr.io/chartes-ai/chartes:latest
+```
+
+Open **`http://localhost:4200`** — `--demo` seeds 6 showcase deliverables (interactive dashboard, formula spreadsheet, slide deck, brief, whiteboard, and ELK architecture diagram) with Context Graph lineage ready to explore, or visit the **[live read-only demo](https://demo.chartes.ai)**.
+
+---
+
+## Visual Tour
+
+| Interactive App & Margin Explorer | Live Formula Spreadsheet (`.xlsx`) |
+|---|---|
+| ![Interactive Dashboard](docs/media/dashboard.png) | ![Live Formula Spreadsheet](docs/media/spreadsheet.png) |
+
+| ELK Orthogonal Diagram Studio | Business Context & Blast-Radius Graph |
+|---|---|
+| ![ELK Architecture Diagram](docs/media/diagram.png) | ![Context Graph](docs/media/context-graph.png) |
+
+<details>
+<summary><b>Enterprise SSO & Gateways (Entra ID tenant allowlist, Google Workspace <code>hd</code>, native OIDC PKCE)</b></summary>
+<br/>
+<img src="docs/media/sso-enterprise.png" alt="Chartes Enterprise OIDC SSO settings" width="100%" />
+</details>
 
 ---
 
@@ -12,8 +51,9 @@ Every AI vendor is building a walled garden for generated work (Claude Artifacts
 
 Chartes decouples the deliverable from the AI vendor:
 - **Start in Claude, refine in ChatGPT or a local model** — same URL, same version history, same lineage.
-- **Native Office files, not just HTML:** Compile real Excel workbooks with live formulas (`.xlsx`), 16:9 editable slide decks (`.pptx`), and formatted docs (`.docx`) natively in Go.
-- **Inline MCP Apps (`ui://chartes/canvas`):** Renders live interactive canvases directly inside MCP App hosts over Streamable HTTP or stdio with OAuth 2.1 + PKCE.
+- **Native Office files, not just HTML:** Compile real Excel workbooks with live single-sheet and cross-sheet formulas (`.xlsx`), 16:9 editable slide decks (`.pptx`), and formatted docs (`.docx`) natively in Go.
+- **Inline MCP Apps (`ui://chartes/canvas`):** Renders live interactive canvases directly inside MCP App hosts over Streamable HTTP or stdio with OAuth 2.1 + PKCE and compact payloads.
+- **Enterprise-ready from day one:** Microsoft Entra ID (`tid` tenant allowlist + `/common/v2.0`), Google Workspace (`hd` org allowlist blocking consumer `@gmail.com`), native browser OIDC Authorization Code + PKCE sign-in, Space-level RBAC, scoped MCP keys (`ka_live_*`), and immutable audit logs.
 - **Zero-dependency self-hosting:** One Go binary (plus optional Node studio runtime for Vite/React & Office compilation). No mandatory Postgres, Redis, or Kubernetes cluster just to get started.
 
 ---
@@ -23,20 +63,41 @@ Chartes decouples the deliverable from the AI vendor:
 | Studio | Capabilities | Native Export |
 |---|---|---|
 | **Interactive Apps & Dashboards** | Sandboxed React + Tailwind + shadcn/ui + Recharts + Framer Motion, multi-pass auto-heal compiler, scoped `window.storage`, in-app `window.ai.complete()`, and optional `server.mjs` SQLite backends | Standalone `.html`, Desktop App / PWA |
-| **Live Formula Spreadsheets** | Real Excel formulas (`=SUM`, `=B2*C2`, cross-sheet refs), Wall Street financial styling, inline cell editing | Native `.xlsx` |
+| **Live Formula Spreadsheets** | Real Excel formulas (`=SUM`, `=B2*C2`, cross-sheet `Assumptions!B4`, `SUM(Costs!D2:D6)`), financial styling, inline cell editing | Native `.xlsx` |
 | **Editorial Presentations** | 12 layouts (`cover`, `bento`, `split`, `kpi`, `chart`, `compare`, `timeline`, `funnel`, `quote`, `grid`, `table`, `closing`), fullscreen Presenter + Dual-Screen Speaker Notes | Editable `.pptx` |
 | **Executive Briefs, Wikis & SOPs** | Clean Markdown editor, Brief / Wiki (sticky TOC) / SOP checklist modes, selection AI edits | Editable `.docx` & Print/PDF |
 | **Diagram Studio** | Mermaid v11 + **ELK orthogonal layout**, semantic shape styling (pills, gateways, decisions, databases), Clean & Sketch modes, click-to-trace paths, live split code editor | Styled `.svg` & 2× `.png` |
 | **Infinite Whiteboard** | Draggable stickies, KPI tiles, zones, owners, upvotes, curved connectors, freehand pen, strategy templates | `.svg`, `.png`, CSV |
 | **Interactive 3D Builds** | Declarative Three.js scenes with OrbitControls, lighting presets, wireframe, and animation | `.png` |
 | **Context Graph & Governance** | Interactive DAG dependency & blast-radius graph, Sources & Calculations lineage, spatial pin comments, version certification, Brand Kit extraction (website or logo upload) | Open `.workspace.json` sidecars |
-| **Enterprise RBAC, SSO & Gateways** | Space-scoped ACLs, scoped API/MCP keys (`ka_live_*`), zero-dependency OIDC/JWKS (`RS256/384/512`, `ES256/384`), upstream MCP Gateway trust (`TrustedProxyCIDRs`, `X-Gateway-Secret`), RFC 9728 OAuth metadata, immutable audit logs (`.audit.jsonl` + CSV) | Audit CSV, Backup `.zip` |
+| **Enterprise RBAC, SSO & Gateways** | Space-scoped ACLs, scoped API/MCP keys (`ka_live_*`), zero-dependency OIDC/JWKS (`RS256/384/512`, `ES256/384`), Entra `tid` & Google `hd` enforcement, native browser OIDC PKCE (`/auth/oidc/login`), upstream MCP Gateway trust (`TrustedProxyCIDRs`, `X-Gateway-Secret`), RFC 9728 OAuth metadata, immutable audit logs (`.audit.jsonl` + CSV) | Audit CSV, Backup `.zip` |
 
 ---
 
-## Quickstart (60 Seconds)
+## Quickstart & Deployment
 
-### Option 1: Docker Compose (recommended — includes React & Office compilers)
+### 1. Pre-Built Docker Image (Multi-Arch `linux/amd64` & `linux/arm64`)
+
+```bash
+docker run -d --name chartes -p 4200:4200 \
+  -v chartes_data:/data \
+  -e PUBLIC_URL=http://localhost:4200 \
+  -e CHARTES_TOKEN=replace-with-strong-token \
+  -e CHARTES_DEMO=true \
+  ghcr.io/chartes-ai/chartes:latest
+```
+
+To host a safe **public read-only demo** (auto-seeds showcase, blocks all anonymous writes unless the master `CHARTES_TOKEN` is sent):
+
+```bash
+docker run -d --name chartes-demo -p 4200:4200 \
+  -e PUBLIC_URL=https://demo.chartes.ai \
+  -e CHARTES_DEMO_READONLY=true \
+  -e CHARTES_TOKEN=admin-only-secret \
+  ghcr.io/chartes-ai/chartes:latest
+```
+
+### 2. Docker Compose
 
 ```bash
 git clone https://github.com/chartes-ai/chartes.git
@@ -46,9 +107,9 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Open **`http://localhost:4200`** — `--demo` (`CHARTES_DEMO=true`) seeds 6 showcase deliverables automatically on an empty store so you can explore dashboards, live Excel formulas, slides, whiteboards, ELK diagrams, and the Context Graph immediately.
+### 3. Single Go Binary (Pre-built Releases or Source)
 
-### Option 2: Single Go Binary (local dev / lightweight server)
+Download the latest release binary from [GitHub Releases](https://github.com/chartes-ai/chartes/releases), or build from source:
 
 ```bash
 go build -o chartes ./cmd/chartes
@@ -61,14 +122,24 @@ CHARTES_TOKEN=dev-secret ./chartes serve --listen 127.0.0.1:4200 --data ./data -
 
 Click **Connect AI** in the bottom-left sidebar for 1-click deep links (Cursor, VS Code) and OAuth 2.1 + PKCE setup, or point any MCP client at:
 
-- **Streamable HTTP MCP:** `http://localhost:4200/mcp` (supports `Authorization: Bearer <token>`, `X-Chartes-Token`, or OAuth 2.1 + PKCE)
+- **Streamable HTTP MCP:** `https://your-host/mcp` (supports `Authorization: Bearer <token>`, `X-Chartes-Token`, OIDC JWT, or OAuth 2.1 + PKCE)
 - **Stdio MCP proxy:**
   ```bash
   CHARTES_TOKEN=your-token ./chartes mcp --url http://localhost:4200
   ```
-- **Agent Skill file:** `http://localhost:4200/SKILL.md` (and [`internal/ui/SKILL.md`](internal/ui/SKILL.md))
+- **Agent Skill file:** `https://your-host/SKILL.md` (and [`internal/ui/SKILL.md`](internal/ui/SKILL.md))
 
 Works with **Claude Web / Desktop / Code**, **ChatGPT**, **Cursor**, **VS Code**, **Gemini CLI**, **Codex**, **Open WebUI**, and **Ollama / local models**.
+
+---
+
+## Enterprise SSO (Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak)
+
+Configure in **Settings → SSO & Gateways** (`/admin/sso`) or via environment variables in [`.env.example`](.env.example):
+
+- **Microsoft Entra ID:** Set Issuer `https://login.microsoftonline.com/<tenant-id>/v2.0` (or `/common/v2.0` + `CHARTES_OIDC_ALLOWED_TENANT_IDS=<tenant-guid>`), Client ID + Client Secret, and redirect URI `${PUBLIC_URL}/auth/oidc/callback`.
+- **Google Workspace:** Set Issuer `https://accounts.google.com`, `CHARTES_OIDC_ALLOWED_HOSTED_DOMAINS=yourcompany.com` (strictly blocks consumer `@gmail.com` and foreign orgs), Client ID + Client Secret, and redirect URI `${PUBLIC_URL}/auth/oidc/callback`.
+- **Browser Login & API/MCP Tokens:** Users click **Sign in with SSO** (`/auth/oidc/login`) for Authorization Code + PKCE sign-in with group-to-role RBAC mapping; MCP gateways and scripts can present signed OIDC Bearer JWTs directly.
 
 ---
 
@@ -88,6 +159,7 @@ Map Team Spaces to cloud folders or object buckets so every deliverable syncs na
 
 Chartes exposes `/livez`, `/readyz`, and `/health` probes (always open even with `CHARTES_PRIVATE_MODE=true`) and ships turnkey templates in [`deploy/`](deploy/):
 
+- **Railway:** See [`deploy/railway/README.md`](deploy/railway/README.md) (deploy directly from `ghcr.io/chartes-ai/chartes:latest` or from GitHub via [`railway.json`](railway.json)).
 - **Kubernetes (Helm):**
   ```bash
   helm install chartes ./deploy/helm/chartes \
@@ -96,29 +168,16 @@ Chartes exposes `/livez`, `/readyz`, and `/health` probes (always open even with
     --set secrets.token=replace-with-strong-token \
     --set ingress.enabled=true
   ```
-  Supports non-root pod security, PVC persistence (`ReadWriteOnce` or EFS/Filestore `ReadWriteMany`), SSE-safe NGINX ingress annotations, AWS IRSA / GKE Workload Identity ServiceAccount annotations, and S3/GCS sync.
-- **Kubernetes (Kustomize / raw manifests):**
-  ```bash
-  kubectl create namespace chartes
-  kubectl -n chartes create secret generic chartes-secrets --from-literal=CHARTES_TOKEN=replace-with-strong-token
-  kubectl apply -k deploy/k8s/
-  ```
-- **AWS (ECS Fargate + EFS + S3 / App Runner + Terraform):**
-  - ECS Fargate + EFS + Secrets Manager task definition: [`deploy/aws/ecs-task-definition.json`](deploy/aws/ecs-task-definition.json)
-  - Terraform starter (App Runner + private S3 bucket + Secrets Manager): [`deploy/aws/terraform/main.tf`](deploy/aws/terraform/main.tf)
-- **GCP (Cloud Run + GCS FUSE / GKE / Terraform):**
-  - Cloud Run Gen2 manifest (GCS FUSE volume + Secret Manager + `/readyz`): [`deploy/gcp/cloudrun-service.yaml`](deploy/gcp/cloudrun-service.yaml)
-  - Terraform starter (Cloud Run v2 + GCS bucket + dedicated Service Account): [`deploy/gcp/terraform/main.tf`](deploy/gcp/terraform/main.tf)
-- **PaaS (Railway / Render / Fly.io):**
-  - **Railway:** *New Project → Deploy from GitHub Repo* ([`railway.json`](railway.json) + [`Dockerfile`](Dockerfile)). Mount `/data` and set `PUBLIC_URL` + `CHARTES_TOKEN`.
-  - **Render:** *New Blueprint* ([`render.yaml`](render.yaml)).
-  - **Fly.io:** `fly launch --copy-config && fly secrets set CHARTES_TOKEN=... PUBLIC_URL=https://your-app.fly.dev && fly deploy`.
+- **Kubernetes (Kustomize / raw manifests):** `kubectl apply -k deploy/k8s/`
+- **AWS (ECS Fargate + EFS + S3 / App Runner + Terraform):** [`deploy/aws/`](deploy/aws/)
+- **GCP (Cloud Run + GCS FUSE / Terraform):** [`deploy/gcp/`](deploy/gcp/)
+- **Render & Fly.io:** [`render.yaml`](render.yaml) & [`fly.toml`](fly.toml)
 
 ---
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for deployment hardening guidance (`CHARTES_PRIVATE_MODE=true`, SSRF protections on Brand Kit & REST connectors, OIDC/JWKS verification, and proxy CIDR trust).
+See [SECURITY.md](SECURITY.md) for deployment hardening guidance (`CHARTES_PRIVATE_MODE=true`, `CHARTES_DEMO_READONLY=true`, SSRF protections on Brand Kit & REST connectors, OIDC/JWKS verification, and proxy CIDR trust).
 
 ## License
 

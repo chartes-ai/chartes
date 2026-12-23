@@ -228,6 +228,7 @@ button{font-family:inherit;cursor:pointer}
     </a>
     <nav class="nav-links">
       <a href="#features">Product</a>
+      <a href="https://demo.chartes.ai" target="_blank" rel="noopener">Live Demo</a>
       <a href="#deploy">Deploy</a>
       <a href="#cloud">Cloud</a>
       <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener">GitHub</a>
@@ -236,7 +237,7 @@ button{font-family:inherit;cursor:pointer}
       <button class="iconbtn" id="themeBtn" aria-label="Toggle theme" title="Toggle light / dark">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
-      <a href="#deploy" class="btn pri sm">Deploy Free</a>
+      <a href="https://demo.chartes.ai" target="_blank" rel="noopener" class="btn pri sm">Try Live Demo</a>
     </div>
   </div>
 </header>
@@ -248,11 +249,11 @@ button{font-family:inherit;cursor:pointer}
       <h1>Own your AI deliverables.</h1>
       <p>One vendor-neutral MCP workspace that turns Claude, ChatGPT, Gemini, Cursor, and local models into live interactive apps, formula Excel/PowerPoint/Word files, and ELK diagrams — synced straight to your own cloud.</p>
       <div class="hero-acts">
-        <a href="#deploy" class="btn pri">Quickstart (60s)</a>
+        <a href="https://demo.chartes.ai" target="_blank" rel="noopener" class="btn pri">Try Live Demo</a>
+        <a href="#deploy" class="btn outline">Self-Host (10s)</a>
         <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener" class="btn outline">View on GitHub</a>
-        <a href="#cloud" class="btn outline">Hosted Cloud Beta</a>
       </div>
-      <div class="hero-note">Run anywhere: <code>docker compose up -d</code> · <code>helm install chartes ./deploy/helm/chartes</code></div>
+      <div class="hero-note">Run anywhere: <code>docker run -p 4200:4200 -e CHARTES_DEMO=true ghcr.io/chartes-ai/chartes:latest</code></div>
 
       <!-- Interactive Product Preview -->
       <div class="stage-card">
@@ -514,20 +515,23 @@ button{font-family:inherit;cursor:pointer}
 
 <script>
 const CODE_SNIPPETS = {
-  docker: `git clone https://github.com/chartes-ai/chartes.git
-cd chartes
-cp .env.example .env
-# Set CHARTES_TOKEN in .env (CHARTES_DEMO=true seeds 6 showcase deliverables)
-docker compose up -d
+  docker: `# 10-second try (pre-built multi-arch GHCR image, 6 showcase deliverables)
+docker run --rm -p 4200:4200 \\
+  -e CHARTES_DEMO=true \\
+  ghcr.io/chartes-ai/chartes:latest
 
-# Open http://localhost:4200 and click "Connect AI"`,
+# Or full persistent stack with docker compose:
+git clone https://github.com/chartes-ai/chartes.git && cd chartes
+cp .env.example .env && docker compose up -d`,
   helm: `helm install chartes ./deploy/helm/chartes \\
   --namespace chartes --create-namespace \\
   --set config.publicUrl=https://chartes.example.com \\
   --set secrets.token=replace-with-strong-token \\
   --set config.s3Bucket=my-deliverables-bucket \\
   --set ingress.enabled=true`,
-  binary: `go build -o chartes ./cmd/chartes
+  binary: `# Download pre-built binary from GitHub Releases (macOS / Linux / Windows)
+# or build from source:
+go build -o chartes ./cmd/chartes
 CHARTES_TOKEN=dev-secret ./chartes serve \\
   --listen 127.0.0.1:4200 \\
   --data ./data \\
@@ -542,10 +546,10 @@ CHARTES_TOKEN=$TOKEN chartes mcp --url http://localhost:4200`
 };
 
 const URL_MAP = {
-  dash:  'chartes.ai/a/q2-operations-margin-dashboard',
-  sheet: 'chartes.ai/a/q2-operating-budget-model',
-  diag:  'chartes.ai/a/chartes-system-architecture',
-  graph: 'chartes.ai/context'
+  dash:  'demo.chartes.ai/a/q2-operations-margin-dashboard',
+  sheet: 'demo.chartes.ai/a/q2-operating-budget-model',
+  diag:  'demo.chartes.ai/a/chartes-system-architecture',
+  graph: 'demo.chartes.ai/context'
 };
 
 // Theme toggle

@@ -433,3 +433,70 @@ func TestEntraTenantIDGoogleHostedDomainAndBrowserOIDCPKCE(t *testing.T) {
 		t.Fatalf("expected acme.com Google Workspace token to pass, got err=%v gv=%+v", err, gv)
 	}
 }
+
+func TestDemoReadOnlyMode(t *testing.T) {
+	st, err := store.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	srv := New(st, nil, "demo-admin-secret", "https://demo.chartes.ai")
+	srv.SetDemoReadOnly(true)
+	srv.SeedDemoIfEmpty()
+
+	// 1. Anonymous GETs (config, list, export) succeed and advertise demo_readonly=true
+	cfgReq := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	cfgRec := httptest.NewRecorder()
+	srv.ServeHTTP(cfgRec, cfgReq)
+	if cfgRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/config, got %d", cfgRec.Code)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(cfgRec.Body.Bytes(), &cfg); err != nil || cfg["demo_readonly"] != true {
+		t.Fatalf("expected demo_readonly=true in /api/config, got %s", cfgRec.Body.String())
+	}
+
+	expReq := httptest.NewRequest(http.MethodGet, "/export/q2-operating-budget-model.xlsx", nil)
+	expRec := httptest.NewRecorder()
+	srv.ServeHTTP(expRec, expReq)
+	if expRec.Code != http.StatusOK || expRec.Body.Len() < 500 {
+		t.Fatalf("expected valid xlsx export in demo_readonly mode, got %d len=%d", expRec.Code, expRec.Body.Len())
+	}
+
+	// 2. Anonymous writes (artifact create, admin SSO PUT, DELETE) are blocked with 403 demo_readonly
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/api/artifacts", `{"title":"Spam","type":"doc","content":"hi"}`},
+		{http.MethodPut, "/api/admin/sso", `{"enabled":true}`},
+		{http.MethodDelete, "/api/artifacts/q2-launch-brief", ""},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "demo_readonly") {
+			t.Fatalf("%s %s: expected 403 demo_readonly, got %d: %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 3. View ping stays 200 so public demo browsers have zero console errors
+	viewReq := httptest.NewRequest(http.MethodPost, "/api/artifacts/q2-launch-brief/view", nil)
+	viewRec := httptest.NewRecorder()
+	srv.ServeHTTP(viewRec, viewReq)
+	if viewRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on demo view ping, got %d", viewRec.Code)
+	}
+
+	// 4. Master CHARTES_TOKEN can still administer the instance
+	admReq := httptest.NewRequest(http.MethodPost, "/api/artifacts", strings.NewReader(`{"title":"Admin Note","type":"doc","content":"# Hello"}`))
+	admReq.Header.Set("Content-Type", "application/json")
+	admReq.Header.Set("Authorization", "Bearer demo-admin-secret")
+	admRec := httptest.NewRecorder()
+	srv.ServeHTTP(admRec, admReq)
+	if admRec.Code != http.StatusCreated && admRec.Code != http.StatusOK {
+		t.Fatalf("expected master token write to succeed in demo_readonly, got %d: %s", admRec.Code, admRec.Body.String())
+	}
+}

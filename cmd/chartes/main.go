@@ -43,7 +43,7 @@ func usage() {
 	fmt.Println("Chartes — Open-Source, Vendor-Agnostic AI Deliverables & MCP Workspace (https://chartes.ai)")
 	fmt.Println()
 	fmt.Println("Usage:")
-	fmt.Println("  chartes serve [--listen 0.0.0.0:4200] [--public-url http://localhost:4200] [--data ./data] [--token-file path] [--demo]")
+	fmt.Println("  chartes serve [--listen 0.0.0.0:4200] [--public-url http://localhost:4200] [--data ./data] [--token-file path] [--demo] [--demo-readonly]")
 	fmt.Println("  chartes mcp   [--url http://localhost:4200] [--token-file path]")
 	fmt.Println("  chartes version")
 }
@@ -76,6 +76,7 @@ func cmdServe(args []string) int {
 	dataDir := fs.String("data", "./data", "persistent artifact store directory")
 	tokenFile := fs.String("token-file", "", "path to file containing write/MCP access token")
 	demo := fs.Bool("demo", envBool("CHARTES_DEMO"), "seed showcase demo deliverables when data directory is empty")
+	demoRO := fs.Bool("demo-readonly", envBool("CHARTES_DEMO_READONLY"), "run as a public read-only demo (auto-seeds showcase, blocks anonymous writes)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -90,7 +91,10 @@ func cmdServe(args []string) int {
 	tok := readToken("CHARTES_TOKEN", *tokenFile)
 	exp := csync.NewExporter(csync.ConfigFromEnv())
 	srv := server.New(st, exp, tok, *publicURL)
-	if *demo {
+	if *demoRO {
+		srv.SetDemoReadOnly(true)
+	}
+	if *demo || *demoRO {
 		srv.SeedDemoIfEmpty()
 	}
 
@@ -110,7 +114,7 @@ func cmdServe(args []string) int {
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	log.Printf("chartes %s listening on %s (public=%s, data=%s, auth=%v, demo=%v)", Version, *listen, *publicURL, *dataDir, tok != "", *demo)
+	log.Printf("chartes %s listening on %s (public=%s, data=%s, auth=%v, demo=%v, demo_readonly=%v)", Version, *listen, *publicURL, *dataDir, tok != "", *demo || *demoRO, *demoRO)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("listen: %v", err)
 	}

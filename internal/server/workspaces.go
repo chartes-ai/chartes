@@ -438,8 +438,9 @@ func (s *Server) handleWorkspacesAndAuthHTTP(w http.ResponseWriter, r *http.Requ
 		caller := s.callerIdentity(r)
 		_, activeWS := s.activeStore(r)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":         true,
-			"user":       caller.User,
+			"ok":            true,
+			"demo_readonly": s.demoReadOnly,
+			"user":          caller.User,
 			"role":       caller.EffectiveRole(),
 			"is_admin":   caller.IsAdmin,
 			"can_write":  roleRank(caller.EffectiveRole()) >= roleRank(RoleEditor),

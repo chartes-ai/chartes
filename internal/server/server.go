@@ -46,8 +46,46 @@ type Server struct {
 	tenants     *TenantManager
 	org         *OrgManager
 	rbac        *RBACManager
-	oidc        *OIDCJWKSVerifier
-	brandClient *http.Client // optional test override; production uses SSRF-safe client
+	oidc         *OIDCJWKSVerifier
+	brandClient  *http.Client // optional test override; production uses SSRF-safe client
+	demoReadOnly bool
+}
+
+// SetDemoReadOnly switches the server into public read-only demo mode where
+// anonymous visitors can browse, interact, and export deliverables while all
+// mutating API/MCP/admin writes are rejected unless the master admin token is presented.
+func (s *Server) SetDemoReadOnly(v bool) {
+	if s != nil {
+		s.demoReadOnly = v
+	}
+}
+
+func (s *Server) DemoReadOnly() bool {
+	return s != nil && s.demoReadOnly
+}
+
+func (s *Server) isMasterAdminToken(r *http.Request) bool {
+	if s == nil || s.token == "" {
+		return false
+	}
+	tok := s.extractBearerOrHeaderToken(r)
+	return tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1
+}
+
+func (s *Server) demoReadOnlyBlocked(r *http.Request) bool {
+	if s == nil || !s.demoReadOnly {
+		return false
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		return false
+	}
+	if r.URL.Path == "/api/auth/logout" {
+		return false
+	}
+	if s.isMasterAdminToken(r) {
+		return false
+	}
+	return true
 }
 
 type ctxCallerKey struct{}
@@ -1584,6 +1622,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "authentication required (private mode)"})
 		return
 	}
+	if s.demoReadOnlyBlocked(r) {
+		// Allow harmless view telemetry pings silently so demo browser sessions stay error-free
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/artifacts/") && strings.HasSuffix(r.URL.Path, "/view") {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "demo_readonly": true})
+			return
+		}
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok":            false,
+			"error":         "demo_readonly",
+			"demo_readonly": true,
+			"message":       "Public read-only demo — deploy your own writable Chartes in 10s: docker run -p 4200:4200 -e CHARTES_DEMO=true ghcr.io/chartes-ai/chartes:latest",
+		})
+		return
+	}
 
 	if s.oauth != nil && s.oauth.HandleHTTP(w, r) {
 		return
@@ -1909,6 +1961,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":               true,
+			"demo_readonly":    s.demoReadOnly,
 			"ai_enabled":       s.ai != nil && s.ai.Enabled(),
 			"browser_writes":   s.ai != nil && s.ai.BrowserWrites(),
 			"auth_required":    s.token != "" && (s.ai == nil || !s.ai.BrowserWrites()),

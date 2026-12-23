@@ -994,6 +994,11 @@ textarea.code{flex:1;width:100%;background:var(--code-bg);color:var(--ink);borde
   .set-drawer{grid-template-columns:1fr}
 }
 
+.demobar{display:none;align-items:center;justify-content:space-between;gap:12px;padding:7px 16px;background:color-mix(in srgb,var(--accent) 11%,var(--surface));border-bottom:1px solid color-mix(in srgb,var(--accent) 26%,var(--border));font-size:12px;color:var(--ink2);flex-wrap:wrap}
+.demobar.show{display:flex}
+.demobar b{color:var(--ink);font-weight:600}
+.demobar a{color:var(--accent);font-weight:600;text-decoration:none}
+.demobar a:hover{text-decoration:underline}
 @media print{
   .side,.topbar,.rpanel,.doctoolbar,.toast,.embedpill{display:none!important}
   .app{display:block;height:auto}
@@ -1193,6 +1198,13 @@ textarea.code{flex:1;width:100%;background:var(--code-bg);color:var(--ink);borde
 
   <!-- Main Workspace -->
   <main class="main">
+    <div class="demobar" id="demobar">
+      <span><b>Live Public Demo</b> (read-only) — Explore interactive apps, live Excel formulas, ELK diagrams, Context Graph &amp; real .xlsx/.pptx/.docx exports.</span>
+      <span style="display:flex;align-items:center;gap:12px">
+        <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener">Self-host in 10s (Apache 2.0) →</a>
+        <a href="https://chartes.ai" target="_blank" rel="noopener">chartes.ai</a>
+      </span>
+    </div>
     <header class="topbar" id="topbar" style="display:none">
       <button class="ibtn" title="Toggle sidebar (Cmd/Ctrl+B)" onclick="toggleSide()">
         <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
@@ -2064,7 +2076,7 @@ async function apiWrite(url, method, body){
   let r = await go(tok);
   if (r.status === 401) { localStorage.removeItem('chartes_token'); tok = await askAuthModal(); if (!tok) return null; r = await go(tok); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { toast(j.error || 'Request failed'); return null; }
+  if (!r.ok) { toast(j.message || j.error || 'Request failed'); return null; }
   return j;
 }
 
@@ -5369,6 +5381,8 @@ function syncBrandDeckTheme(){
 const SPACE_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="3" y="3" width="12.5" height="12.5" rx="3" stroke="currentColor" stroke-width="2"/><rect x="8.5" y="8.5" width="12.5" height="12.5" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2"/><circle cx="14.75" cy="14.75" r="1.75" fill="var(--accent)"/></svg>`;
 function applyConfig(){
   syncBrandDeckTheme();
+  const db = document.getElementById('demobar');
+  if (db) db.classList.toggle('show', !!CFG.demo_readonly);
   if(CFG.current_user){const u=document.getElementById('ssouser');if(u){u.textContent=CFG.current_user;u.style.display='inline';}}
   const bk = CFG.brand_kit || {};
   const rawName = bk.company_name || CFG.brand_name || 'Chartes';
@@ -6984,8 +6998,8 @@ function renderAdminConsole(){
           <div class="set-row">
             <div class="set-lbl"><b>OIDC Callback Redirect URI</b><span>Register this exact URL in Microsoft Entra ID or Google Cloud Console.</span></div>
             <div class="set-ctrl">
-              <input type="text" class="mono" readonly value="${esc(location.origin + '/auth/oidc/callback')}">
-              <button class="btn ghost sm" onclick="copyTextSafe('${esc(location.origin + '/auth/oidc/callback')}');toast('Copied callback URI')">Copy</button>
+              <input type="text" class="mono" readonly value="${esc((CFG.public_url || location.origin).replace(/\/+$/, '') + '/auth/oidc/callback')}">
+              <button class="btn ghost sm" onclick="copyTextSafe('${esc((CFG.public_url || location.origin).replace(/\/+$/, '') + '/auth/oidc/callback')}');toast('Copied callback URI')">Copy</button>
             </div>
           </div>
           <div class="set-row">
