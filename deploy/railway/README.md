@@ -46,8 +46,13 @@ The landing page ([`site/index.html`](../../site/index.html)) and its `/api/wait
 2. Set environment variables:
    ```env
    PORT=8080
+   PUBLIC_URL=https://chartes.ai
    WAITLIST_FILE=/data/waitlist.jsonl
    WAITLIST_ADMIN_TOKEN=<generate-a-strong-random-token>
+   # Optional double opt-in confirmation & owner notification emails (Resend or SMTP):
+   # RESEND_API_KEY=<re_...>
+   # MAIL_FROM=Chartes <hello@chartes.ai>
+   # WAITLIST_NOTIFY_TO=hello@chartes.ai
    ```
 3. Deploy the `site/` directory (`railway up ./site --path-as-root --service chartes-site`, or link the GitHub repo with **Root Directory** = `site`).
 4. Attach custom domains `chartes.ai` and `www.chartes.ai` on port `8080`. Requests to `www.chartes.ai` automatically `301` redirect to `https://chartes.ai`.

@@ -2,16 +2,22 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/smtp"
 	"net/url"
 	"os"
 	"os/signal"
@@ -34,12 +40,17 @@ const (
 var emailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]{2,}$`)
 
 type waitlistEntry struct {
-	Email    string `json:"email"`
-	JoinedAt string `json:"joined_at"`
+	Email          string `json:"email"`
+	JoinedAt       string `json:"joined_at"`
+	OptIn          bool   `json:"opt_in"`
+	Status         string `json:"status"` // pending | confirmed | unsubscribed
+	ConfirmedAt    string `json:"confirmed_at,omitempty"`
+	UnsubscribedAt string `json:"unsubscribed_at,omitempty"`
 }
 
-// WaitlistStore persists email signups as append-only JSONL on a mounted volume
-// while keeping an in-memory map for O(1) idempotent duplicate checks.
+// WaitlistStore persists email signups and opt-in status transitions as an
+// append-only JSONL log on a mounted volume while keeping an in-memory map
+// for O(1) idempotent lookups.
 type WaitlistStore struct {
 	mu      sync.Mutex
 	path    string
@@ -84,52 +95,125 @@ func (w *WaitlistStore) load() error {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSpace(e.Email))
-		if _, exists := w.entries[key]; !exists {
-			e.Email = key
-			w.entries[key] = e
+		e.Email = key
+		if e.Status == "" {
+			e.Status = "pending"
 		}
+		if prev, exists := w.entries[key]; exists {
+			// Always preserve the earliest joined_at date
+			if prev.JoinedAt != "" {
+				e.JoinedAt = prev.JoinedAt
+			}
+			if e.ConfirmedAt == "" {
+				e.ConfirmedAt = prev.ConfirmedAt
+			}
+		}
+		w.entries[key] = e
 	}
 	return sc.Err()
 }
 
-// Add records email with now if not already present. Repeat signups are a no-op
-// that preserve the original joined_at timestamp.
-func (w *WaitlistStore) Add(email string, now time.Time) (added bool, err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if _, exists := w.entries[email]; exists {
-		return false, nil
-	}
-
-	entry := waitlistEntry{
-		Email:    email,
-		JoinedAt: now.UTC().Format(time.RFC3339),
-	}
+func (w *WaitlistStore) appendLocked(entry waitlistEntry) error {
 	b, err := json.Marshal(entry)
 	if err != nil {
-		return false, err
+		return err
 	}
 	b = append(b, '\n')
 
 	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return false, fmt.Errorf("open waitlist for append: %w", err)
+		return fmt.Errorf("open waitlist for append: %w", err)
 	}
 	if _, err := f.Write(b); err != nil {
 		_ = f.Close()
-		return false, fmt.Errorf("write waitlist entry: %w", err)
+		return fmt.Errorf("write waitlist entry: %w", err)
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return false, fmt.Errorf("sync waitlist entry: %w", err)
+		return fmt.Errorf("sync waitlist entry: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return false, fmt.Errorf("close waitlist file: %w", err)
+		return fmt.Errorf("close waitlist file: %w", err)
+	}
+	w.entries[entry.Email] = entry
+	return nil
+}
+
+// Add records email with opt-in consent if not already present (or re-opts in
+// if previously unsubscribed). Repeat active signups are a no-op that preserve
+// the original joined_at timestamp.
+func (w *WaitlistStore) Add(email string, optIn bool, now time.Time) (added bool, cur waitlistEntry, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if prev, exists := w.entries[email]; exists {
+		if prev.Status != "unsubscribed" {
+			return false, prev, nil
+		}
+		// Previously unsubscribed user is explicitly opting back in
+		updated := prev
+		updated.OptIn = optIn
+		updated.Status = "pending"
+		updated.UnsubscribedAt = ""
+		if err := w.appendLocked(updated); err != nil {
+			return false, waitlistEntry{}, err
+		}
+		return true, updated, nil
 	}
 
-	w.entries[email] = entry
-	return true, nil
+	entry := waitlistEntry{
+		Email:    email,
+		JoinedAt: now.UTC().Format(time.RFC3339),
+		OptIn:    optIn,
+		Status:   "pending",
+	}
+	if err := w.appendLocked(entry); err != nil {
+		return false, waitlistEntry{}, err
+	}
+	return true, entry, nil
+}
+
+func (w *WaitlistStore) Confirm(email string, now time.Time) (waitlistEntry, bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	prev, exists := w.entries[email]
+	if !exists {
+		return waitlistEntry{}, false, nil
+	}
+	if prev.Status == "confirmed" {
+		return prev, true, nil
+	}
+	updated := prev
+	updated.Status = "confirmed"
+	updated.OptIn = true
+	updated.ConfirmedAt = now.UTC().Format(time.RFC3339)
+	updated.UnsubscribedAt = ""
+	if err := w.appendLocked(updated); err != nil {
+		return waitlistEntry{}, false, err
+	}
+	return updated, true, nil
+}
+
+func (w *WaitlistStore) Unsubscribe(email string, now time.Time) (waitlistEntry, bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	prev, exists := w.entries[email]
+	if !exists {
+		return waitlistEntry{}, false, nil
+	}
+	if prev.Status == "unsubscribed" {
+		return prev, true, nil
+	}
+	updated := prev
+	updated.Status = "unsubscribed"
+	updated.OptIn = false
+	updated.UnsubscribedAt = now.UTC().Format(time.RFC3339)
+	if err := w.appendLocked(updated); err != nil {
+		return waitlistEntry{}, false, err
+	}
+	return updated, true, nil
 }
 
 func (w *WaitlistStore) List() []waitlistEntry {
@@ -149,13 +233,93 @@ func (w *WaitlistStore) List() []waitlistEntry {
 	return out
 }
 
+// Mailer sends waitlist confirmation and owner notification emails using either
+// Resend's HTTP API (RESEND_API_KEY) or standard SMTP (SMTP_HOST).
+type Mailer interface {
+	Enabled() bool
+	Send(ctx context.Context, to, subject, textBody, htmlBody string) error
+}
+
+type envMailer struct {
+	resendKey string
+	smtpHost  string
+	smtpPort  string
+	smtpUser  string
+	smtpPass  string
+	from      string
+	client    *http.Client
+}
+
+func newEnvMailer() *envMailer {
+	return &envMailer{
+		resendKey: strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
+		smtpHost:  strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		smtpPort:  envOr("SMTP_PORT", "587"),
+		smtpUser:  strings.TrimSpace(os.Getenv("SMTP_USER")),
+		smtpPass:  strings.TrimSpace(os.Getenv("SMTP_PASS")),
+		from:      envOr("MAIL_FROM", "Chartes <hello@chartes.ai>"),
+		client:    &http.Client{Timeout: 8 * time.Second},
+	}
+}
+
+func (m *envMailer) Enabled() bool {
+	return m != nil && (m.resendKey != "" || m.smtpHost != "")
+}
+
+func (m *envMailer) Send(ctx context.Context, to, subject, textBody, htmlBody string) error {
+	if !m.Enabled() {
+		return nil
+	}
+	if m.resendKey != "" {
+		payload := map[string]any{
+			"from":    m.from,
+			"to":      []string{to},
+			"subject": subject,
+			"text":    textBody,
+			"html":    htmlBody,
+		}
+		b, _ := json.Marshal(payload)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+m.resendKey)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := m.client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			return fmt.Errorf("resend status %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
+		}
+		return nil
+	}
+
+	// Standard SMTP fallback
+	fromAddr := m.from
+	if i := strings.IndexByte(fromAddr, '<'); i >= 0 {
+		if j := strings.IndexByte(fromAddr[i:], '>'); j > 1 {
+			fromAddr = fromAddr[i+1 : i+j]
+		}
+	}
+	var auth smtp.Auth
+	if m.smtpUser != "" {
+		auth = smtp.PlainAuth("", m.smtpUser, m.smtpPass, m.smtpHost)
+	}
+	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n",
+		m.from, to, subject, textBody)
+	return smtp.SendMail(net.JoinHostPort(m.smtpHost, m.smtpPort), auth, fromAddr, []string{to}, []byte(msg))
+}
+
 // ipLimiter implements a bounded per-IP sliding window rate limiter.
 type ipLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	hits    map[string][]time.Time
-	lastGC  time.Time
+	mu     sync.Mutex
+	limit  int
+	window time.Duration
+	hits   map[string][]time.Time
+	lastGC time.Time
 }
 
 func newIPLimiter(limit int, window time.Duration) *ipLimiter {
@@ -214,6 +378,9 @@ type SiteServer struct {
 	store      *WaitlistStore
 	limiter    *ipLimiter
 	adminToken string
+	publicURL  string
+	notifyTo   string
+	mailer     Mailer
 	nowFn      func() time.Time
 }
 
@@ -223,8 +390,52 @@ func NewSiteServer(siteDir string, store *WaitlistStore, adminToken string, limi
 		store:      store,
 		limiter:    newIPLimiter(limitRPM, rateWindow),
 		adminToken: strings.TrimSpace(adminToken),
+		publicURL:  strings.TrimRight(envOr("PUBLIC_URL", "https://chartes.ai"), "/"),
+		notifyTo:   strings.TrimSpace(os.Getenv("WAITLIST_NOTIFY_TO")),
+		mailer:     newEnvMailer(),
 		nowFn:      time.Now,
 	}
+}
+
+func (s *SiteServer) signActionToken(action, email string) string {
+	secret := s.adminToken
+	if secret == "" {
+		return ""
+	}
+	payload := action + "|" + email
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	sig := mac.Sum(nil)
+	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+func (s *SiteServer) verifyActionToken(expectedAction, token string) (string, bool) {
+	if s.adminToken == "" {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) != 2 {
+		return "", false
+	}
+	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", false
+	}
+	gotSig, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, []byte(s.adminToken))
+	mac.Write(rawPayload)
+	wantSig := mac.Sum(nil)
+	if !hmac.Equal(gotSig, wantSig) {
+		return "", false
+	}
+	action, email, ok := strings.Cut(string(rawPayload), "|")
+	if !ok || action != expectedAction || email == "" {
+		return "", false
+	}
+	return email, true
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -232,6 +443,14 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeStatusHTML(w http.ResponseWriter, status int, title, body string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	fmt.Fprintf(w, `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>%s</title><style>body{font-family:Inter,-apple-system,BlinkMacSystemFont,sans-serif;background:#F8F8F6;color:#121316;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}.card{max-width:440px;width:100%%;background:#fff;border:1px solid rgba(18,19,22,.12);border-radius:10px;padding:28px;display:flex;flex-direction:column;gap:14px}h1{font-size:20px;margin:0;letter-spacing:-.02em}p{margin:0;font-size:14px;color:#555861;line-height:1.55}.acts{display:flex;gap:10px;padding-top:6px}a{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:7px;font-size:13px;font-weight:500;text-decoration:none}a.pri{background:#121316;color:#fff}a.out{border:1px solid rgba(18,19,22,.2);color:#121316}</style></head><body><div class="card"><h1>%s</h1><p>%s</p><div class="acts"><a class="pri" href="https://demo.chartes.ai">Open Live Demo</a><a class="out" href="https://chartes.ai">Back to chartes.ai</a></div></div></body></html>`,
+		html.EscapeString(title), html.EscapeString(title), html.EscapeString(body))
 }
 
 func requestHost(r *http.Request) string {
@@ -301,6 +520,12 @@ func (s *SiteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/waitlist":
 		s.handleWaitlist(w, r, host)
 		return
+	case "/api/waitlist/confirm":
+		s.handleWaitlistConfirm(w, r)
+		return
+	case "/api/waitlist/unsubscribe":
+		s.handleWaitlistUnsubscribe(w, r)
+		return
 	case "/api/waitlist/export":
 		s.handleWaitlistExport(w, r)
 		return
@@ -340,11 +565,17 @@ func (s *SiteServer) handleWaitlist(w http.ResponseWriter, r *http.Request, reqH
 
 	var body struct {
 		Email string `json:"email"`
+		OptIn *bool  `json:"opt_in"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid_json"})
 		return
 	}
+	if body.OptIn != nil && !*body.OptIn {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "opt_in_required"})
+		return
+	}
+	optIn := body.OptIn == nil || *body.OptIn
 
 	email := strings.ToLower(strings.TrimSpace(body.Email))
 	if len(email) == 0 || len(email) > maxEmailLen || !emailRe.MatchString(email) {
@@ -356,13 +587,95 @@ func (s *SiteServer) handleWaitlist(w http.ResponseWriter, r *http.Request, reqH
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "waitlist_unavailable"})
 		return
 	}
-	if _, err := s.store.Add(email, now); err != nil {
+	added, entry, err := s.store.Add(email, optIn, now)
+	if err != nil {
 		log.Printf("waitlist write error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "storage_error"})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	confirmationSent := false
+	if s.mailer != nil && s.mailer.Enabled() && entry.Status == "pending" {
+		if tok := s.signActionToken("confirm", email); tok != "" {
+			unsubTok := s.signActionToken("unsubscribe", email)
+			confirmURL := s.publicURL + "/api/waitlist/confirm?token=" + url.QueryEscape(tok)
+			unsubURL := s.publicURL + "/api/waitlist/unsubscribe?token=" + url.QueryEscape(unsubTok)
+			textBody := fmt.Sprintf(
+				"Confirm your spot on the Chartes Cloud early-access list:\n\n%s\n\nIf you did not request this, you can ignore this email or unsubscribe here:\n%s\n",
+				confirmURL, unsubURL,
+			)
+			htmlBody := fmt.Sprintf(
+				`<p>Click below to confirm your email for the Chartes Cloud early-access list:</p><p><a href="%s" style="display:inline-block;padding:10px 16px;background:#121316;color:#fff;text-decoration:none;border-radius:6px;font-weight:500">Confirm email</a></p><p style="font-size:12px;color:#666">If you did not request this, ignore this message or <a href="%s">unsubscribe</a>.</p>`,
+				html.EscapeString(confirmURL), html.EscapeString(unsubURL),
+			)
+			if err := s.mailer.Send(r.Context(), email, "Confirm your Chartes Cloud early-access spot", textBody, htmlBody); err != nil {
+				log.Printf("waitlist confirmation mail error for %s: %v", email, err)
+			} else {
+				confirmationSent = true
+			}
+		}
+		if added && s.notifyTo != "" {
+			_ = s.mailer.Send(r.Context(), s.notifyTo, "New Chartes Cloud waitlist signup",
+				fmt.Sprintf("New signup: %s at %s (status: pending confirmation)\n", email, entry.JoinedAt),
+				fmt.Sprintf("<p>New Chartes Cloud waitlist signup: <b>%s</b> (%s, pending confirmation).</p>", html.EscapeString(email), html.EscapeString(entry.JoinedAt)),
+			)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"status":            entry.Status,
+		"confirmation_sent": confirmationSent,
+	})
+}
+
+func (s *SiteServer) handleWaitlistConfirm(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method_not_allowed"})
+		return
+	}
+	email, ok := s.verifyActionToken("confirm", r.URL.Query().Get("token"))
+	if !ok {
+		writeStatusHTML(w, http.StatusBadRequest, "Invalid confirmation link", "This confirmation link is invalid or malformed.")
+		return
+	}
+	entry, found, err := s.store.Confirm(email, s.nowFn())
+	if err != nil {
+		log.Printf("waitlist confirm error: %v", err)
+		writeStatusHTML(w, http.StatusInternalServerError, "Something went wrong", "Could not update your confirmation status right now. Please try again.")
+		return
+	}
+	if !found {
+		writeStatusHTML(w, http.StatusNotFound, "Signup not found", "We could not find a matching waitlist signup for that link.")
+		return
+	}
+	if s.mailer != nil && s.mailer.Enabled() && s.notifyTo != "" {
+		_ = s.mailer.Send(r.Context(), s.notifyTo, "Confirmed Chartes Cloud waitlist signup",
+			fmt.Sprintf("Confirmed signup: %s at %s\n", entry.Email, entry.ConfirmedAt),
+			fmt.Sprintf("<p>Confirmed Chartes Cloud waitlist signup: <b>%s</b> (%s).</p>", html.EscapeString(entry.Email), html.EscapeString(entry.ConfirmedAt)),
+		)
+	}
+	writeStatusHTML(w, http.StatusOK, "You're on the Chartes Cloud list", "Your email ("+entry.Email+") is confirmed. We will reach out when early-access team workspaces open.")
+}
+
+func (s *SiteServer) handleWaitlistUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method_not_allowed"})
+		return
+	}
+	email, ok := s.verifyActionToken("unsubscribe", r.URL.Query().Get("token"))
+	if !ok {
+		writeStatusHTML(w, http.StatusBadRequest, "Invalid unsubscribe link", "This unsubscribe link is invalid or malformed.")
+		return
+	}
+	if _, _, err := s.store.Unsubscribe(email, s.nowFn()); err != nil {
+		log.Printf("waitlist unsubscribe error: %v", err)
+		writeStatusHTML(w, http.StatusInternalServerError, "Something went wrong", "Could not process your unsubscribe request right now.")
+		return
+	}
+	writeStatusHTML(w, http.StatusOK, "Unsubscribed", email+" has been removed from Chartes Cloud early-access emails.")
 }
 
 func (s *SiteServer) handleWaitlistExport(w http.ResponseWriter, r *http.Request) {
@@ -393,9 +706,9 @@ func (s *SiteServer) handleWaitlistExport(w http.ResponseWriter, r *http.Request
 		w.Header().Set("Content-Disposition", `attachment; filename="chartes-waitlist.csv"`)
 		w.Header().Set("Cache-Control", "no-store")
 		cw := csv.NewWriter(w)
-		_ = cw.Write([]string{"email", "joined_at"})
+		_ = cw.Write([]string{"email", "joined_at", "opt_in", "status", "confirmed_at", "unsubscribed_at"})
 		for _, e := range entries {
-			_ = cw.Write([]string{e.Email, e.JoinedAt})
+			_ = cw.Write([]string{e.Email, e.JoinedAt, fmt.Sprintf("%v", e.OptIn), e.Status, e.ConfirmedAt, e.UnsubscribedAt})
 		}
 		cw.Flush()
 		return
@@ -512,7 +825,8 @@ func main() {
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	log.Printf("chartes-site listening on :%s (site=%s, waitlist=%s, export_enabled=%v)", port, siteDir, waitlistFile, strings.TrimSpace(adminToken) != "")
+	log.Printf("chartes-site listening on :%s (site=%s, waitlist=%s, export_enabled=%v, mailer_enabled=%v)",
+		port, siteDir, waitlistFile, strings.TrimSpace(adminToken) != "", srv.mailer != nil && srv.mailer.Enabled())
 	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("listen: %v", err)
 	}

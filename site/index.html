@@ -174,7 +174,20 @@ code,pre{font-family:var(--mono)}
 .waitlist{display:flex;gap:8px;margin-top:auto;padding-top:6px;flex-wrap:wrap}
 .waitlist input{flex:1;min-width:200px;height:36px;border-radius:7px;border:1px solid var(--line-hi);background:var(--bg);color:var(--ink);padding:0 12px;font-size:13px;outline:none}
 .waitlist input:focus{border-color:var(--acc)}
+.waitlist-opt{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--muted);line-height:1.45;cursor:pointer;margin-top:2px}
+.waitlist-opt input{margin-top:2px;accent-color:var(--acc);cursor:pointer}
 .wl-msg{font-size:12px;color:var(--acc);min-height:17px}
+
+/* Full Feature Matrix */
+.fmat{border-top:1px solid var(--line)}
+.frow{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;padding:22px 0;border-bottom:1px solid var(--line);align-items:start}
+.frow-k{display:flex;flex-direction:column;gap:4px}
+.frow-k b{font-size:14px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
+.frow-k span{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.flist{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 28px;font-size:13px;color:var(--ink2);line-height:1.5}
+.flist li{position:relative;padding-left:14px}
+.flist li::before{content:'·';position:absolute;left:0;color:var(--acc);font-weight:700}
+.flist code{font-size:11.5px;background:var(--panel2);padding:1px 5px;border-radius:4px;color:var(--ink)}
 
 /* Dedicated "For AI Agents" View */
 .view-hidden{display:none!important}
@@ -201,7 +214,9 @@ code,pre{font-family:var(--mono)}
 .foot-links a:hover{color:var(--ink)}
 
 @media(max-width:960px){
-  .hero-grid,.ag-grid,.split2{grid-template-columns:1fr}
+  .hero-grid,.ag-grid,.split2,.frow{grid-template-columns:1fr}
+  .frow{gap:10px}
+  .flist{grid-template-columns:1fr}
   .hero-left{padding:36px 0 28px;border-right:0;border-bottom:1px solid var(--line)}
   .hero-right{padding:28px 0 36px}
   .spec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -372,12 +387,89 @@ code,pre{font-family:var(--mono)}
     </div>
   </section>
 
+  <!-- Full Feature List -->
+  <section class="band" id="features">
+    <div class="wrap">
+      <div class="band-h">
+        <div>
+          <div class="mono-lbl"><b>03</b> / FULL FEATURE LIST</div>
+          <h2>Everything included in the open-source core.</h2>
+        </div>
+        <p>Every feature below ships in the Apache 2.0 binary and container image.</p>
+      </div>
+
+      <div class="fmat">
+        <div class="frow">
+          <div class="frow-k"><b>Studios &amp; Formats</b><span>7 LIVE MODALITIES</span></div>
+          <ul class="flist">
+            <li>Interactive React apps with Vite, Tailwind, Recharts, Framer Motion, and 3-pass compile auto-heal</li>
+            <li>Scoped <code>window.storage</code>, in-app <code>window.ai.complete()</code>, and optional <code>server.mjs</code> per-app SQLite backends</li>
+            <li>Desktop App and PWA download for interactive apps</li>
+            <li>Spreadsheets with live single-sheet and cross-sheet Excel formulas (<code>=SUM(Costs!D2:D6)</code>, <code>Assumptions!B4</code>) and pure-Go <code>.xlsx</code> export</li>
+            <li>16:9 slide decks with 12 editorial layouts, click-to-edit slides, Presenter + Speaker Notes view, and <code>.pptx</code> export</li>
+            <li>Documents with Brief, Wiki (sticky TOC), and SOP checklist modes plus <code>.docx</code> and Print/PDF export</li>
+            <li>Diagram Studio with Mermaid v11, ELK orthogonal routing, Clean/Sketch modes, live split editor, and styled <code>.svg</code> / 2x <code>.png</code> export</li>
+            <li>Infinite Whiteboard (stickies, zones, KPI tiles, connectors, freehand pen) and declarative Three.js 3D scenes</li>
+          </ul>
+        </div>
+
+        <div class="frow">
+          <div class="frow-k"><b>MCP &amp; Multi-Model</b><span>ANY AI CLIENT</span></div>
+          <ul class="flist">
+            <li>Streamable HTTP MCP (<code>/mcp</code>) and stdio proxy (<code>chartes mcp</code>)</li>
+            <li>Inline MCP Apps rendering (<code>ui://chartes/canvas</code>) with compact tool responses and lazy bundle loading</li>
+            <li>Built-in OAuth 2.1 + PKCE server with <code>/.well-known/oauth-protected-resource</code> discovery</li>
+            <li>Portable agent authoring skill served at <code>/SKILL.md</code></li>
+            <li>Works with Claude Web/Desktop/Code, ChatGPT, Gemini, Cursor, VS Code, Codex, Open WebUI, and local models</li>
+            <li>1-click Connect AI modal with deep links and client config snippets</li>
+          </ul>
+        </div>
+
+        <div class="frow">
+          <div class="frow-k"><b>Lineage &amp; Branding</b><span>GOVERNANCE</span></div>
+          <ul class="flist">
+            <li>Interactive Context Graph showing upstream sources and downstream blast radius</li>
+            <li>Sources &amp; Calculations panel backed by <code>artifact_set_sources</code></li>
+            <li>Full revision history, line diffs, version rollback, and version certification badges</li>
+            <li>Spatial pin comments with resolve and delete controls</li>
+            <li>Brand Kit studio extracting colors and fonts from any website URL or logo upload</li>
+            <li>Automatic Brand Kit application across slides, documents, and Excel exports</li>
+          </ul>
+        </div>
+
+        <div class="frow">
+          <div class="frow-k"><b>Identity, RBAC &amp; Security</b><span>ENTERPRISE AUTH</span></div>
+          <ul class="flist">
+            <li>Zero-dependency OIDC/JWKS JWT verifier (<code>RS256/384/512</code>, <code>ES256/384</code>)</li>
+            <li>Native browser OIDC Authorization Code + PKCE login (<code>/auth/oidc/login</code>)</li>
+            <li>Microsoft Entra ID tenant allowlist (<code>tid</code> + <code>/common/v2.0</code>)</li>
+            <li>Google Workspace org allowlist (<code>hd</code>, blocking consumer Gmail)</li>
+            <li>Reverse proxy and MCP gateway header trust (Cloudflare Access, Tailscale, Authelia, Authentik, oauth2-proxy)</li>
+            <li>Team Space ACLs (<code>viewer</code>, <code>editor</code>, <code>admin</code>, <code>owner</code>), scoped API keys (<code>ka_live_*</code>), immutable audit logs, and <code>.zip</code> backups</li>
+          </ul>
+        </div>
+
+        <div class="frow">
+          <div class="frow-k"><b>Storage &amp; Hosting</b><span>ZERO LOCK-IN</span></div>
+          <ul class="flist">
+            <li>1-click OAuth cloud sync to Microsoft OneDrive, SharePoint, Google Drive, and Dropbox</li>
+            <li>Pure-Go AWS S3, Cloudflare R2, and MinIO sync (SigV4) plus Google Cloud Storage (Workload Identity / RS256 JWT)</li>
+            <li>Local folder mirror and open <code>.workspace.json</code> lineage sidecars</li>
+            <li>Single Go binary and multi-arch GHCR image (<code>linux/amd64</code>, <code>linux/arm64</code>)</li>
+            <li><code>/livez</code>, <code>/readyz</code>, and <code>/health</code> probes plus public read-only demo mode (<code>CHARTES_DEMO_READONLY=true</code>)</li>
+            <li>Deploy templates for Railway, Hetzner VPS, Docker Compose, Kubernetes Helm/Kustomize, AWS, GCP, Fly.io, and Render</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Deploy Commands -->
   <section class="band" id="deploy">
     <div class="wrap">
       <div class="band-h">
         <div>
-          <div class="mono-lbl"><b>03</b> / DEPLOY</div>
+          <div class="mono-lbl"><b>04</b> / DEPLOY</div>
           <h2>Run it on your own infrastructure.</h2>
         </div>
         <p>Multi-arch GHCR images (<code>amd64</code>/<code>arm64</code>) and standalone binaries for <b>Railway</b>, <b>Hetzner</b>, <b>Docker</b>, <b>Kubernetes</b>, <b>AWS</b>, <b>GCP</b>, <b>Fly.io</b>, <b>Render</b>, and <b>Vercel</b> frontends.</p>
@@ -427,6 +519,10 @@ code,pre{font-family:var(--mono)}
             <input type="email" id="wlEmail" required placeholder="you@company.com" aria-label="Work email">
             <button type="submit" class="btn pri">Join Waitlist</button>
           </form>
+          <label class="waitlist-opt">
+            <input type="checkbox" id="wlOptIn" required>
+            <span>Send me a confirmation email and Chartes Cloud early-access updates. Unsubscribe in one click anytime.</span>
+          </label>
           <div class="wl-msg" id="wlMsg"></div>
         </div>
       </div>
@@ -752,13 +848,29 @@ window.CHARTES_WAITLIST_URL = window.CHARTES_WAITLIST_URL || (location.protocol.
 document.getElementById('wlForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = document.getElementById('wlEmail').value.trim();
+  const optIn = document.getElementById('wlOptIn').checked;
   const msg = document.getElementById('wlMsg');
   if (!email) return;
+  if (!optIn) { msg.textContent = 'Please check the opt-in box to join the waitlist.'; return; }
   if (window.CHARTES_WAITLIST_URL) {
     try {
-      const r = await fetch(window.CHARTES_WAITLIST_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
-      if (r.ok) { msg.textContent = 'Added to the Chartes Cloud early access list.'; document.getElementById('wlEmail').value = ''; return; }
+      const r = await fetch(window.CHARTES_WAITLIST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, opt_in: true })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        msg.textContent = j.confirmation_sent
+          ? 'Check your inbox to confirm your spot on the Chartes Cloud waitlist.'
+          : 'You are opted in to the Chartes Cloud early-access list. You can unsubscribe anytime.';
+        document.getElementById('wlEmail').value = '';
+        document.getElementById('wlOptIn').checked = false;
+        return;
+      }
       if (r.status === 429) { msg.textContent = 'Too many attempts. Try again in a minute.'; return; }
+      if (j.error === 'opt_in_required') { msg.textContent = 'Please check the opt-in box to join the waitlist.'; return; }
+      if (j.error === 'invalid_email') { msg.textContent = 'Please enter a valid email address.'; return; }
     } catch(_) {}
   }
   const subj = encodeURIComponent('Chartes Cloud Early Access');

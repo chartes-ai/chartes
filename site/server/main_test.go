@@ -1,15 +1,29 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+type fakeMailer struct {
+	sent []struct {
+		to, subject, text string
+	}
+}
+
+func (f *fakeMailer) Enabled() bool { return true }
+func (f *fakeMailer) Send(_ context.Context, to, subject, textBody, _ string) error {
+	f.sent = append(f.sent, struct{ to, subject, text string }{to, subject, textBody})
+	return nil
+}
 
 func newTestServer(t *testing.T, adminToken string) (*SiteServer, *WaitlistStore, *time.Time) {
 	t.Helper()
@@ -215,7 +229,7 @@ func TestExportAuthAndStaticAndRedirects(t *testing.T) {
 	csvReq.Header.Set("Authorization", "Bearer top-secret-export")
 	csvRec := httptest.NewRecorder()
 	srv.ServeHTTP(csvRec, csvReq)
-	if csvRec.Code != http.StatusOK || !strings.Contains(csvRec.Body.String(), "email,joined_at\nfounder@acme.io,") {
+	if csvRec.Code != http.StatusOK || !strings.Contains(csvRec.Body.String(), "email,joined_at,opt_in,status,confirmed_at,unsubscribed_at\nfounder@acme.io,") {
 		t.Fatalf("expected 200 CSV export, got %d: %s", csvRec.Code, csvRec.Body.String())
 	}
 
@@ -284,5 +298,71 @@ func TestAgentDiscoveryEndpointsAndContentNegotiation(t *testing.T) {
 	srv.ServeHTTP(mdRec, mdReq)
 	if mdRec.Code != http.StatusOK || !strings.Contains(mdRec.Body.String(), "# Chartes") || !strings.Contains(mdRec.Header().Get("Content-Type"), "text/markdown") {
 		t.Fatalf("expected markdown negotiation on /, got %d ct=%q body=%q", mdRec.Code, mdRec.Header().Get("Content-Type"), mdRec.Body.String())
+	}
+}
+
+func TestWaitlistOptInDoubleOptInConfirmAndUnsubscribe(t *testing.T) {
+	srv, store, now := newTestServer(t, "signing-secret-123")
+	fm := &fakeMailer{}
+	srv.mailer = fm
+	srv.notifyTo = "owner@chartes.ai"
+
+	// Explicit opt_in: false rejected
+	rej := postWaitlist(srv, `{"email":"no@example.com","opt_in":false}`, "https://chartes.ai", "chartes.ai", "203.0.113.80")
+	if rej.Code != http.StatusBadRequest || !strings.Contains(rej.Body.String(), "opt_in_required") {
+		t.Fatalf("expected 400 opt_in_required, got %d: %s", rej.Code, rej.Body.String())
+	}
+
+	// Valid opt_in signup sends confirmation email + owner notice
+	rec := postWaitlist(srv, `{"email":"dana@example.com","opt_in":true}`, "https://chartes.ai", "chartes.ai", "203.0.113.81")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"confirmation_sent":true`) {
+		t.Fatalf("expected 200 with confirmation_sent=true, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(fm.sent) != 2 || fm.sent[0].to != "dana@example.com" || fm.sent[1].to != "owner@chartes.ai" {
+		t.Fatalf("expected user confirmation + owner notice, got %+v", fm.sent)
+	}
+
+	// Confirm via signed token
+	tok := srv.signActionToken("confirm", "dana@example.com")
+	*now = now.Add(5 * time.Minute)
+	cReq := httptest.NewRequest(http.MethodGet, "https://chartes.ai/api/waitlist/confirm?token="+url.QueryEscape(tok), nil)
+	cReq.Host = "chartes.ai"
+	cRec := httptest.NewRecorder()
+	srv.ServeHTTP(cRec, cReq)
+	if cRec.Code != http.StatusOK || !strings.Contains(cRec.Body.String(), "dana@example.com") {
+		t.Fatalf("expected 200 confirm HTML, got %d: %s", cRec.Code, cRec.Body.String())
+	}
+
+	// Reload from disk and verify confirmed status + original joined_at preserved
+	reloaded, err := NewWaitlistStore(store.path)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+	entries := reloaded.List()
+	if len(entries) != 1 || entries[0].Status != "confirmed" || entries[0].ConfirmedAt == "" || !entries[0].OptIn {
+		t.Fatalf("expected confirmed entry, got %+v", entries)
+	}
+
+	// Unsubscribe via signed token
+	uTok := srv.signActionToken("unsubscribe", "dana@example.com")
+	uReq := httptest.NewRequest(http.MethodGet, "https://chartes.ai/api/waitlist/unsubscribe?token="+url.QueryEscape(uTok), nil)
+	uReq.Host = "chartes.ai"
+	uRec := httptest.NewRecorder()
+	srv.ServeHTTP(uRec, uReq)
+	if uRec.Code != http.StatusOK || !strings.Contains(uRec.Body.String(), "Unsubscribed") {
+		t.Fatalf("expected 200 unsubscribe HTML, got %d: %s", uRec.Code, uRec.Body.String())
+	}
+	reloaded2, _ := NewWaitlistStore(store.path)
+	if e := reloaded2.List()[0]; e.Status != "unsubscribed" || e.OptIn {
+		t.Fatalf("expected unsubscribed entry, got %+v", e)
+	}
+
+	// Tampered token rejected with 400
+	badReq := httptest.NewRequest(http.MethodGet, "https://chartes.ai/api/waitlist/confirm?token=tampered.sig", nil)
+	badReq.Host = "chartes.ai"
+	badRec := httptest.NewRecorder()
+	srv.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on tampered token, got %d", badRec.Code)
 	}
 }
