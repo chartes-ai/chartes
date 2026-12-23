@@ -1,0 +1,67 @@
+{
+  "family": "chartes",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/chartesTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "chartes",
+      "image": "ghcr.io/chartes-ai/chartes:0.1.0",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 4200,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "PORT", "value": "4200" },
+        { "name": "PUBLIC_URL", "value": "https://chartes.example.com" },
+        { "name": "CHARTES_PRIVATE_MODE", "value": "true" },
+        { "name": "CHARTES_S3_BUCKET", "value": "<YOUR_S3_BUCKET>" },
+        { "name": "CHARTES_S3_REGION", "value": "us-east-1" },
+        { "name": "CHARTES_S3_PREFIX", "value": "chartes" }
+      ],
+      "secrets": [
+        {
+          "name": "CHARTES_TOKEN",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:<ACCOUNT_ID>:secret:chartes/token"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "chartes-efs",
+          "containerPath": "/data",
+          "readOnly": false
+        }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -fsS http://127.0.0.1:4200/readyz || exit 1"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 15
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/chartes",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "chartes-efs",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "fs-REPLACE_ME",
+        "transitEncryption": "ENABLED"
+      }
+    }
+  ]
+}

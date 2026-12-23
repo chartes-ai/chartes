@@ -945,6 +945,20 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 			}
 			out := map[string]any{"ok": true, "sync": res}
 			return okJSON(out, out)
+		case "s3":
+			res, err := s.exporter.PushS3(ctx, str("folder"), fname, ct, data)
+			if err != nil {
+				return errRes("s3 sync error: " + err.Error())
+			}
+			out := map[string]any{"ok": true, "sync": res}
+			return okJSON(out, out)
+		case "gcs":
+			res, err := s.exporter.PushGCS(ctx, upstreamBearer, str("folder"), fname, ct, data)
+			if err != nil {
+				return errRes("gcs sync error: " + err.Error())
+			}
+			out := map[string]any{"ok": true, "sync": res}
+			return okJSON(out, out)
 		default:
 			return errRes("unknown export target " + target)
 		}
@@ -1418,7 +1432,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Health (open)
+	// Health & Kubernetes probes (always open for ALB / Cloud Run / GKE / EKS / K8s)
+	if r.Method == http.MethodGet && (path == "/livez" || path == "/readyz") {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ready"})
+		return
+	}
 	if r.Method == http.MethodGet && path == "/health" {
 		st := s.store.Stats()
 		st["ok"] = true
@@ -2705,8 +2723,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				res, err = s.exporter.PushGDrive(r.Context(), obo, folder, fname, ct, data, body.ConvertNative)
 			case "dropbox":
 				res, err = s.exporter.PushDropbox(r.Context(), obo, folder, fname, data)
+			case "s3":
+				res, err = s.exporter.PushS3(r.Context(), folder, fname, ct, data)
+			case "gcs":
+				res, err = s.exporter.PushGCS(r.Context(), obo, folder, fname, ct, data)
 			default:
-				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "target must be 'local_mirror', 'onedrive', 'sharepoint', 'gdrive', or 'dropbox'"})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "target must be 'local_mirror', 'onedrive', 'sharepoint', 'gdrive', 'dropbox', 's3', or 'gcs'"})
 				return
 			}
 			if err != nil {
@@ -2732,6 +2754,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			case "gdrive":
 				if _, serr := s.exporter.PushGDrive(r.Context(), obo, folder, sidecarName, "application/json", sidecarBytes, false); serr == nil {
+					sidecarSynced = true
+				}
+			case "s3":
+				if _, serr := s.exporter.PushS3(r.Context(), folder, sidecarName, "application/json", sidecarBytes); serr == nil {
+					sidecarSynced = true
+				}
+			case "gcs":
+				if _, serr := s.exporter.PushGCS(r.Context(), obo, folder, sidecarName, "application/json", sidecarBytes); serr == nil {
 					sidecarSynced = true
 				}
 			}

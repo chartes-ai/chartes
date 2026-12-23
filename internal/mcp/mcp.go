@@ -206,14 +206,14 @@ func ToolDefs() []map[string]any {
 		},
 		{
 			"name":        "artifact_export",
-			"description": "Compile and export an artifact to polished Office formats (.xlsx with live formulas, .docx via docx-js, .pptx via pptxgenjs + themes, .html bundle, .svg) or sync directly to OneDrive, Microsoft SharePoint (Graph OBO), or Google Drive.",
+			"description": "Compile and export an artifact to polished Office formats (.xlsx with live formulas, .docx via docx-js, .pptx via pptxgenjs + themes, .html bundle, .svg) or sync directly to OneDrive, SharePoint, Google Drive, Dropbox, AWS S3 (or R2/MinIO), or Google Cloud Storage (GCS).",
 			"_meta":       uiToolMeta("model", "app"),
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"id":             map[string]any{"type": "string"},
 					"format":         map[string]any{"type": "string", "description": "xlsx, docx, pptx, html, svg, tsx, md (defaults based on artifact type)"},
-					"target":         map[string]any{"type": "string", "enum": []string{"url", "local_mirror", "onedrive", "sharepoint", "gdrive", "dropbox"}, "description": "Default 'url'"},
+					"target":         map[string]any{"type": "string", "enum": []string{"url", "local_mirror", "onedrive", "sharepoint", "gdrive", "dropbox", "s3", "gcs"}, "description": "Default 'url'"},
 					"drive_id":       map[string]any{"type": "string", "description": "Optional SharePoint drive ID override"},
 					"folder":         map[string]any{"type": "string", "description": "Optional OneDrive/SharePoint folder path or Google Drive folder ID"},
 					"convert_native": map[string]any{"type": "boolean", "description": "For Google Drive: convert .xlsx/.docx/.pptx to native Google Sheets/Docs/Slides"},
@@ -354,7 +354,7 @@ func ToolDefs() []map[string]any {
 		},
 		{
 			"name":        "artifact_set_refresh",
-			"description": "Configure how a living artifact stays up to date: manual, on_source_change (auto-refreshes whenever linked spreadsheets/files change), hourly, daily, or weekly, plus optional auto_publish to local_mirror/onedrive/sharepoint/gdrive/dropbox.",
+			"description": "Configure how a living artifact stays up to date: manual, on_source_change (auto-refreshes whenever linked spreadsheets/files change), hourly, daily, or weekly, plus optional auto_publish to local_mirror/onedrive/sharepoint/gdrive/dropbox/s3/gcs.",
 			"_meta":       uiToolMeta("model", "app"),
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -362,7 +362,7 @@ func ToolDefs() []map[string]any {
 					"id":           map[string]any{"type": "string"},
 					"mode":         map[string]any{"type": "string", "enum": []string{"manual", "on_source_change", "hourly", "daily", "weekly"}},
 					"prompt":       map[string]any{"type": "string", "description": "Optional instruction for periodic refreshes"},
-					"auto_publish": map[string]any{"type": "string", "enum": []string{"", "local_mirror", "onedrive", "sharepoint", "gdrive", "dropbox"}},
+					"auto_publish": map[string]any{"type": "string", "enum": []string{"", "local_mirror", "onedrive", "sharepoint", "gdrive", "dropbox", "s3", "gcs"}},
 					"auto_folder":  map[string]any{"type": "string"},
 				},
 				"required": []string{"id", "mode"},

@@ -41,6 +41,24 @@ type Config struct {
 
 	DropboxFolder string
 	DropboxToken  string
+
+	// AWS S3 & S3-compatible object storage (Cloudflare R2, MinIO, DigitalOcean Spaces, Backblaze B2)
+	S3Bucket         string
+	S3Region         string
+	S3Prefix         string
+	S3Endpoint       string // Optional custom endpoint (e.g. https://<account>.r2.cloudflarestorage.com or http://minio:9000)
+	S3AccessKeyID    string
+	S3SecretKey      string
+	S3SessionToken   string
+	S3ForcePathStyle bool
+
+	// Google Cloud Storage (GCS) — supports bearer token, Service Account JSON (RS256 JWT), or GCE/GKE/Cloud Run metadata server
+	GCSBucket          string
+	GCSPrefix          string
+	GCSToken           string
+	GCSCredentialsJSON string
+	GCSUploadBaseURL   string // Default https://storage.googleapis.com
+	GCSTokenURL        string // Override for tests; defaults to SA token_uri or metadata server
 }
 
 func ConfigFromEnv() Config {
@@ -57,7 +75,45 @@ func ConfigFromEnv() Config {
 		GDriveBaseURL:     defaultStr(os.Getenv("CHARTES_GDRIVE_BASE_URL"), "https://www.googleapis.com"),
 		DropboxFolder:     strings.Trim(strings.TrimSpace(os.Getenv("CHARTES_DROPBOX_FOLDER")), "/"),
 		DropboxToken:      strings.TrimSpace(os.Getenv("CHARTES_DROPBOX_TOKEN")),
+
+		S3Bucket:         strings.TrimSpace(os.Getenv("CHARTES_S3_BUCKET")),
+		S3Region:         firstNonEmpty(os.Getenv("CHARTES_S3_REGION"), os.Getenv("AWS_REGION"), os.Getenv("AWS_DEFAULT_REGION"), "us-east-1"),
+		S3Prefix:         strings.Trim(strings.TrimSpace(os.Getenv("CHARTES_S3_PREFIX")), "/"),
+		S3Endpoint:       strings.TrimRight(strings.TrimSpace(os.Getenv("CHARTES_S3_ENDPOINT")), "/"),
+		S3AccessKeyID:    firstNonEmpty(os.Getenv("CHARTES_S3_ACCESS_KEY_ID"), os.Getenv("AWS_ACCESS_KEY_ID")),
+		S3SecretKey:      firstNonEmpty(os.Getenv("CHARTES_S3_SECRET_ACCESS_KEY"), os.Getenv("AWS_SECRET_ACCESS_KEY")),
+		S3SessionToken:   firstNonEmpty(os.Getenv("CHARTES_S3_SESSION_TOKEN"), os.Getenv("AWS_SESSION_TOKEN")),
+		S3ForcePathStyle: strings.EqualFold(strings.TrimSpace(os.Getenv("CHARTES_S3_FORCE_PATH_STYLE")), "true"),
+
+		GCSBucket:          strings.TrimSpace(os.Getenv("CHARTES_GCS_BUCKET")),
+		GCSPrefix:          strings.Trim(strings.TrimSpace(os.Getenv("CHARTES_GCS_PREFIX")), "/"),
+		GCSToken:           strings.TrimSpace(os.Getenv("CHARTES_GCS_TOKEN")),
+		GCSCredentialsJSON: loadGCSCredentialsEnv(),
+		GCSUploadBaseURL:   defaultStr(os.Getenv("CHARTES_GCS_BASE_URL"), "https://storage.googleapis.com"),
 	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if t := strings.TrimSpace(v); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func loadGCSCredentialsEnv() string {
+	if raw := strings.TrimSpace(os.Getenv("CHARTES_GCS_CREDENTIALS_JSON")); raw != "" {
+		return raw
+	}
+	for _, pathEnv := range []string{"CHARTES_GCS_CREDENTIALS_FILE", "GOOGLE_APPLICATION_CREDENTIALS"} {
+		if p := strings.TrimSpace(os.Getenv(pathEnv)); p != "" {
+			if b, err := os.ReadFile(p); err == nil {
+				return strings.TrimSpace(string(b))
+			}
+		}
+	}
+	return ""
 }
 
 func defaultStr(v, d string) string {
@@ -98,6 +154,8 @@ func (e *Exporter) Capabilities() map[string]bool {
 		"sharepoint":   e.cfg.SharePointDriveID != "" && (e.cfg.SharePointToken != "" || e.oauth.HasConnected("microsoft")),
 		"gdrive":       e.cfg.GDriveToken != "" || e.oauth.HasConnected("google"),
 		"dropbox":      e.cfg.DropboxToken != "" || e.oauth.HasConnected("dropbox"),
+		"s3":           e.cfg.S3Bucket != "" && e.cfg.S3AccessKeyID != "" && e.cfg.S3SecretKey != "",
+		"gcs":          e.cfg.GCSBucket != "",
 	}
 }
 

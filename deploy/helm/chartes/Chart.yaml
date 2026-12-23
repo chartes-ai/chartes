@@ -1,0 +1,15 @@
+apiVersion: v2
+name: chartes
+description: Chartes — Open-Source, Vendor-Agnostic AI Deliverables & MCP Workspace
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://chartes.ai
+keywords:
+  - mcp
+  - ai
+  - artifacts
+  - workspace
+  - spreadsheets
+  - slides
+  - diagrams

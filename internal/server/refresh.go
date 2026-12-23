@@ -143,6 +143,10 @@ func (s *Server) RefreshArtifact(ctx context.Context, id, reason string) (*store
 					_, _ = s.exporter.PushGDrive(ctx, "", folder, fname, ct, data, true)
 				case "dropbox":
 					_, _ = s.exporter.PushDropbox(ctx, "", folder, fname, data)
+				case "s3":
+					_, _ = s.exporter.PushS3(ctx, folder, fname, ct, data)
+				case "gcs":
+					_, _ = s.exporter.PushGCS(ctx, "", folder, fname, ct, data)
 				}
 			}
 		}

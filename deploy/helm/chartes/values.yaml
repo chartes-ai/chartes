@@ -1,0 +1,96 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/chartes-ai/chartes
+  pullPolicy: IfNotPresent
+  tag: "0.1.0"
+
+serviceAccount:
+  create: true
+  name: ""
+  # Add AWS IRSA or GKE Workload Identity annotations here:
+  # annotations:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/chartes-s3
+  #   iam.gke.io/gcp-service-account: chartes@my-project.iam.gserviceaccount.com
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 4200
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    # Required for live SSE canvas streaming
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  hosts:
+    - host: chartes.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: chartes-tls
+  #    hosts:
+  #      - chartes.example.com
+
+persistence:
+  enabled: true
+  # Use ReadWriteMany (e.g. AWS EFS / GCP Filestore / CephFS) if scaling replicaCount > 1
+  accessModes:
+    - ReadWriteOnce
+  size: 20Gi
+  storageClassName: ""
+
+config:
+  publicUrl: "https://chartes.example.com"
+  privateMode: "true"
+  demo: "false"
+  brandName: "Chartes"
+  brandAccent: "#1E6F5C"
+  trustProxyHeaders: "false"
+  # Optional cloud object storage sync
+  s3Bucket: ""
+  s3Region: "us-east-1"
+  s3Prefix: "chartes"
+  s3Endpoint: ""
+  gcsBucket: ""
+  gcsPrefix: "chartes"
+
+# Provide an existing Kubernetes Secret name OR let Helm create one from secrets.token
+existingSecret: ""
+secrets:
+  token: ""
+  s3AccessKeyId: ""
+  s3SecretAccessKey: ""
+  gcsCredentialsJson: ""
+
+extraEnv: []
+# - name: CHARTES_LLM_URL
+#   value: "https://api.openai.com/v1/chat/completions"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

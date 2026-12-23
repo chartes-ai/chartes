@@ -72,21 +72,47 @@ Works with **Claude Web / Desktop / Code**, **ChatGPT**, **Cursor**, **VS Code**
 
 ---
 
-## Cloud Storage Sync (OneDrive, SharePoint, Google Drive, Dropbox)
+## Cloud Storage Sync (OneDrive, SharePoint, Google Drive, Dropbox, AWS S3, GCS)
 
-Map Team Spaces 1:1 to cloud folders so every deliverable syncs natively alongside an open `.workspace.json` lineage sidecar:
+Map Team Spaces to cloud folders or object buckets so every deliverable syncs natively alongside an open `.workspace.json` lineage sidecar:
 
 1. **Microsoft OneDrive / SharePoint:** Register an Entra ID web app with redirect URI `${PUBLIC_URL}/auth/storage/microsoft/callback` (`Files.ReadWrite`, `Sites.ReadWrite.All`, `offline_access`) and set `MS_OAUTH_CLIENT_ID` & `MS_OAUTH_CLIENT_SECRET`.
 2. **Google Drive:** Create a Web OAuth client with redirect URI `${PUBLIC_URL}/auth/storage/google/callback` and set `GOOGLE_OAUTH_CLIENT_ID` & `GOOGLE_OAUTH_CLIENT_SECRET`.
 3. **Dropbox:** Create a Scoped Access app with redirect URI `${PUBLIC_URL}/auth/storage/dropbox/callback` and set `DROPBOX_OAUTH_CLIENT_ID` & `DROPBOX_OAUTH_CLIENT_SECRET`.
+4. **AWS S3 & S3-Compatible (Cloudflare R2, MinIO, DigitalOcean Spaces, Backblaze B2):** Built-in pure-Go SigV4 signer — set `CHARTES_S3_BUCKET`, `CHARTES_S3_REGION`, `CHARTES_S3_ACCESS_KEY_ID`, `CHARTES_S3_SECRET_ACCESS_KEY` (and optional `CHARTES_S3_ENDPOINT` + `CHARTES_S3_FORCE_PATH_STYLE=true` for R2/MinIO).
+5. **Google Cloud Storage (GCS):** Set `CHARTES_GCS_BUCKET` — authenticates automatically via **GKE Workload Identity / Cloud Run Metadata Server**, or via `GOOGLE_APPLICATION_CREDENTIALS` / `CHARTES_GCS_CREDENTIALS_JSON` (pure-Go RS256 JWT).
 
 ---
 
-## 1-Click Cloud Deploy
+## Cloud & Kubernetes Deployment
 
-- **Railway:** *New Project → Deploy from GitHub Repo* (uses [`railway.json`](railway.json) + [`Dockerfile`](Dockerfile)). Mount a persistent volume at `/data` and set `PUBLIC_URL` + `CHARTES_TOKEN`.
-- **Render:** *New Blueprint* (uses [`render.yaml`](render.yaml)).
-- **Fly.io:** `fly launch --copy-config && fly secrets set CHARTES_TOKEN=... PUBLIC_URL=https://your-app.fly.dev && fly deploy`.
+Chartes exposes `/livez`, `/readyz`, and `/health` probes (always open even with `CHARTES_PRIVATE_MODE=true`) and ships turnkey templates in [`deploy/`](deploy/):
+
+- **Kubernetes (Helm):**
+  ```bash
+  helm install chartes ./deploy/helm/chartes \
+    --namespace chartes --create-namespace \
+    --set config.publicUrl=https://chartes.example.com \
+    --set secrets.token=replace-with-strong-token \
+    --set ingress.enabled=true
+  ```
+  Supports non-root pod security, PVC persistence (`ReadWriteOnce` or EFS/Filestore `ReadWriteMany`), SSE-safe NGINX ingress annotations, AWS IRSA / GKE Workload Identity ServiceAccount annotations, and S3/GCS sync.
+- **Kubernetes (Kustomize / raw manifests):**
+  ```bash
+  kubectl create namespace chartes
+  kubectl -n chartes create secret generic chartes-secrets --from-literal=CHARTES_TOKEN=replace-with-strong-token
+  kubectl apply -k deploy/k8s/
+  ```
+- **AWS (ECS Fargate + EFS + S3 / App Runner + Terraform):**
+  - ECS Fargate + EFS + Secrets Manager task definition: [`deploy/aws/ecs-task-definition.json`](deploy/aws/ecs-task-definition.json)
+  - Terraform starter (App Runner + private S3 bucket + Secrets Manager): [`deploy/aws/terraform/main.tf`](deploy/aws/terraform/main.tf)
+- **GCP (Cloud Run + GCS FUSE / GKE / Terraform):**
+  - Cloud Run Gen2 manifest (GCS FUSE volume + Secret Manager + `/readyz`): [`deploy/gcp/cloudrun-service.yaml`](deploy/gcp/cloudrun-service.yaml)
+  - Terraform starter (Cloud Run v2 + GCS bucket + dedicated Service Account): [`deploy/gcp/terraform/main.tf`](deploy/gcp/terraform/main.tf)
+- **PaaS (Railway / Render / Fly.io):**
+  - **Railway:** *New Project → Deploy from GitHub Repo* ([`railway.json`](railway.json) + [`Dockerfile`](Dockerfile)). Mount `/data` and set `PUBLIC_URL` + `CHARTES_TOKEN`.
+  - **Render:** *New Blueprint* ([`render.yaml`](render.yaml)).
+  - **Fly.io:** `fly launch --copy-config && fly secrets set CHARTES_TOKEN=... PUBLIC_URL=https://your-app.fly.dev && fly deploy`.
 
 ---
 

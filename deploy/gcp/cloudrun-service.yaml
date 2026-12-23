@@ -1,0 +1,62 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: chartes
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/launch-stage: BETA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/sessionAffinity: "true"
+    spec:
+      serviceAccountName: chartes-sa@YOUR_GCP_PROJECT.iam.gserviceaccount.com
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: gcr.io/YOUR_GCP_PROJECT/chartes:0.1.0
+          ports:
+            - containerPort: 4200
+          env:
+            - name: PUBLIC_URL
+              value: "https://chartes-YOUR_HASH.a.run.app"
+            - name: CHARTES_PRIVATE_MODE
+              value: "true"
+            - name: CHARTES_GCS_BUCKET
+              value: "YOUR_GCS_BUCKET"
+            - name: CHARTES_GCS_PREFIX
+              value: "chartes"
+            - name: CHARTES_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: chartes-token
+                  key: latest
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: 4200
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 4200
+            periodSeconds: 20
+          volumeMounts:
+            - name: chartes-data
+              mountPath: /data
+      volumes:
+        - name: chartes-data
+          csi:
+            driver: gcsfuse.run.googleapis.com
+            readOnly: false
+            volumeAttributes:
+              bucketName: YOUR_GCS_BUCKET
