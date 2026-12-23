@@ -37,9 +37,35 @@ CHARTES_CORS_ORIGIN=https://app.chartes.ai
 
 Optional: add Entra ID (`CHARTES_OIDC_ISSUER`, `CHARTES_OIDC_CLIENT_ID`, `CHARTES_OIDC_CLIENT_SECRET`, `CHARTES_OIDC_ALLOWED_TENANT_IDS`), Google Workspace (`CHARTES_OIDC_ALLOWED_HOSTED_DOMAINS`), or AWS S3 / GCS / OneDrive / Google Drive env vars from [`.env.example`](../../.env.example).
 
-## 3. Marketing Landing Page (`chartes.ai`)
+## 3. Marketing Landing Page & Waitlist (`chartes.ai`)
 
-[`site/index.html`](../../site/index.html) is a single zero-dependency static HTML file. Deploy it free on:
-- **Cloudflare Pages:** Connect `chartes-ai/chartes`, Root / Build output directory = `site`, Build command = *(empty)*, Custom domain = `chartes.ai`.
-- **Vercel:** Import `chartes-ai/chartes`, Root Directory = `site`, Framework = Other.
-- **GitHub Pages:** Publish `/site` and bind `chartes.ai`.
+The landing page ([`site/index.html`](../../site/index.html)) and its `/api/waitlist` backend ([`site/server/`](../../site/server/)) run as a lightweight, zero-dependency Go service (`chartes-site`) in the same Railway project using [`site/Dockerfile`](../../site/Dockerfile) and [`site/railway.json`](../../site/railway.json) — completely independent from the root Chartes app `Dockerfile` and `railway.json`.
+
+### Setup
+1. Add a new service named `chartes-site` in your Railway project and attach a **Railway Volume** mounted at `/data` (signups are stored as append-only JSONL in `/data/waitlist.jsonl` — zero extra database service cost and zero external Go dependencies).
+2. Set environment variables:
+   ```env
+   PORT=8080
+   WAITLIST_FILE=/data/waitlist.jsonl
+   WAITLIST_ADMIN_TOKEN=<generate-a-strong-random-token>
+   ```
+3. Deploy the `site/` directory (`railway up ./site --path-as-root --service chartes-site`, or link the GitHub repo with **Root Directory** = `site`).
+4. Attach custom domains `chartes.ai` and `www.chartes.ai` on port `8080`. Requests to `www.chartes.ai` automatically `301` redirect to `https://chartes.ai`.
+
+### Waitlist protections
+- Same-origin `Origin` check (`403` on cross-origin posts), `POST`-only (`405` on other methods), 1 KB body cap (`413`), email normalization/validation (`400`), idempotent repeat signups preserving the original `joined_at` timestamp, and a built-in per-IP sliding-window rate limit (**5 requests/minute**, `429`).
+
+### Reading the waitlist (owner-only)
+- **Token-protected export endpoint** (returns `404` if `WAITLIST_ADMIN_TOKEN` is unset, `401` without a valid bearer token):
+  ```bash
+  # JSON
+  curl -H "Authorization: Bearer $WAITLIST_ADMIN_TOKEN" https://chartes.ai/api/waitlist/export
+  # CSV
+  curl -H "Authorization: Bearer $WAITLIST_ADMIN_TOKEN" "https://chartes.ai/api/waitlist/export?format=csv" -o waitlist.csv
+  ```
+- **Or directly from the Railway volume:**
+  ```bash
+  railway ssh --service chartes-site -- cat /data/waitlist.jsonl
+  # or download the file locally:
+  railway volume files download /waitlist.jsonl ./waitlist.jsonl --service chartes-site
+  ```

@@ -603,7 +603,7 @@ document.getElementById('copyCodeBtn').addEventListener('click', async () => {
   } catch(_) {}
 });
 
-// Early Access waitlist form: posts to the Pages Function in functions/api/waitlist.js, mailto fallback otherwise
+// Early Access waitlist form: posts to /api/waitlist (site/server), mailto fallback otherwise
 window.CHARTES_WAITLIST_URL = window.CHARTES_WAITLIST_URL || (location.protocol.startsWith('http') ? '/api/waitlist' : '');
 document.getElementById('wlForm').addEventListener('submit', async (e) => {
   e.preventDefault();
