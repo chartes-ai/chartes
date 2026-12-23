@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chartes — Own Your AI Deliverables</title>
+<meta name="description" content="Open-source, vendor-agnostic MCP workspace turning Claude, ChatGPT, Gemini, Cursor, and local models into live interactive apps, real formula Excel/PowerPoint/Word files, ELK diagrams, and whiteboards.">
+<meta property="og:title" content="Chartes — Own Your AI Deliverables">
+<meta property="og:description" content="Single-binary Go MCP App server for live apps, native Office files (.xlsx/.pptx/.docx), ELK diagrams, and OneDrive/SharePoint/Drive/S3/GCS sync.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chartes.ai">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='6' fill='%2318181B'/%3E%3Crect x='4' y='4' width='11' height='11' rx='2.5' stroke='%23F4F4F5' stroke-width='1.8'/%3E%3Crect x='9' y='9' width='11' height='11' rx='2.5' fill='%2334B395' fill-opacity='0.22' stroke='%23F4F4F5' stroke-width='1.8'/%3E%3Ccircle cx='14.5' cy='14.5' r='1.75' fill='%2334B395'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sans:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --serif:'Newsreader',Georgia,Cambria,"Times New Roman",serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --bg:#F7F7F5;
+  --surface:#FFFFFF;
+  --subtle:#EFEFEC;
+  --ink:#141413;
+  --ink2:#3D3D3A;
+  --muted:#6E6D68;
+  --border:rgba(20,20,19,.10);
+  --border-strong:rgba(20,20,19,.18);
+  --accent:#1E6F5C;
+  --accent-hi:#34B395;
+  --accent-soft:rgba(30,111,92,.09);
+  --cta-bg:#141413;
+  --cta-fg:#FFFFFF;
+  --code-bg:#141518;
+  --code-fg:#E4E4E7;
+  --shadow:0 24px 64px rgba(15,23,42,.08),0 2px 8px rgba(15,23,42,.04);
+  --d-pill-bg:#F0F9FF;--d-pill-bdr:#0284C7;--d-pill-ink:#0C4A6E;
+  --d-hex-bg:#F5F3FF;--d-hex-bdr:#7C3AED;--d-hex-ink:#3B0764;
+  --d-db-bg:#ECFDF5;--d-db-bdr:#059669;--d-db-ink:#064E3B;
+}
+[data-theme="dark"]{
+  --bg:#0C0D0F;
+  --surface:#14161A;
+  --subtle:#1B1E24;
+  --ink:#F4F4F5;
+  --ink2:#D4D4D8;
+  --muted:#9496A1;
+  --border:rgba(255,255,255,.085);
+  --border-strong:rgba(255,255,255,.16);
+  --accent:#34B395;
+  --accent-hi:#34B395;
+  --accent-soft:rgba(52,179,149,.13);
+  --cta-bg:#F4F4F5;
+  --cta-fg:#0C0D0F;
+  --code-bg:#0F1115;
+  --code-fg:#E4E4E7;
+  --shadow:0 28px 72px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.35);
+  --d-pill-bg:#102233;--d-pill-bdr:#38BDF8;--d-pill-ink:#E0F2FE;
+  --d-hex-bg:#1E1834;--d-hex-bdr:#A78BFA;--d-hex-ink:#EDE9FE;
+  --d-db-bg:#0F2520;--d-db-bdr:#34D399;--d-db-ink:#D1FAE5;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-font-smoothing:antialiased}
+body{font-family:var(--sans);background:var(--bg);color:var(--ink);line-height:1.55;font-size:15px;transition:background .18s,color .18s}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+
+/* Sticky Top Navigation */
+.nav{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.nav-in{max-width:1120px;margin:0 auto;padding:0 28px;height:62px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:15.5px;letter-spacing:-.015em}
+.brand-mark{width:28px;height:28px;border-radius:7px;background:var(--cta-bg);color:var(--cta-fg);display:grid;place-items:center}
+.nav-links{display:flex;align-items:center;gap:26px;font-size:13.5px;color:var(--muted);font-weight:500}
+.nav-links a:hover{color:var(--ink)}
+.nav-r{display:flex;align-items:center;gap:10px}
+.iconbtn{width:34px;height:34px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--ink2);display:grid;place-items:center;transition:border-color .14s,color .14s}
+.iconbtn:hover{border-color:var(--border-strong);color:var(--ink)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:9px;font-size:13.5px;font-weight:500;border:1px solid transparent;transition:all .15s var(--ease);white-space:nowrap}
+.btn.pri{background:var(--cta-bg);color:var(--cta-fg)}
+.btn.pri:hover{opacity:.88;transform:translateY(-1px)}
+.btn.outline{background:var(--surface);color:var(--ink);border-color:var(--border-strong)}
+.btn.outline:hover{background:var(--subtle)}
+.btn.sm{height:33px;padding:0 13px;font-size:13px;border-radius:8px}
+
+/* Hero */
+.hero{padding:56px 0 36px;text-align:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:500;color:var(--ink2);margin-bottom:22px}
+.eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--accent-hi);display:inline-block}
+.hero h1{font-family:var(--serif);font-size:clamp(42px,6.2vw,68px);font-weight:500;line-height:1.03;letter-spacing:-.03em;max-width:16ch;margin:0 auto 20px}
+.hero p{font-size:clamp(16px,1.7vw,18.5px);color:var(--muted);max-width:58ch;margin:0 auto 30px;line-height:1.58}
+.hero-acts{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.hero-note{font-size:12.5px;color:var(--muted)}
+.hero-note code{font-family:var(--mono);font-size:12px;background:var(--subtle);padding:2px 6px;border-radius:5px;color:var(--ink2)}
+
+/* Interactive Live Studio Preview Window */
+.stage-card{margin:40px auto 0;border-radius:16px;background:var(--surface);border:1px solid var(--border-strong);box-shadow:var(--shadow);overflow:hidden;text-align:left}
+.stage-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 16px;border-bottom:1px solid var(--border);background:var(--subtle);flex-wrap:wrap}
+.dots{display:flex;gap:6px;align-items:center}
+.dots span{width:10px;height:10px;border-radius:50%;background:var(--border-strong)}
+.stabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);padding:3px;border-radius:9px}
+.stab{border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:500;padding:5px 12px;border-radius:6px;transition:all .14s}
+.stab:hover{color:var(--ink)}
+.stab.on{background:var(--cta-bg);color:var(--cta-fg)}
+.stage-url{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.stage-body{padding:24px 26px;min-height:370px;background:var(--bg);position:relative}
+.pane{display:none}
+.pane.on{display:block;animation:fadeUp .18s var(--ease)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* Preview Pane 1: Interactive Budget Dashboard */
+.p-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.p-kpi{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:14px 16px}
+.p-kpi .k-l{font-size:11.5px;color:var(--muted)}
+.p-kpi .k-v{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums}
+.p-kpi .k-d{font-size:11.5px;color:var(--accent);font-weight:500;margin-top:2px}
+.p-grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}
+.p-box{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:16px}
+.p-box h4{font-size:13px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
+.p-bar{display:grid;grid-template-columns:140px 1fr 64px;align-items:center;gap:10px;font-size:12.5px;margin-bottom:9px}
+.p-track{height:9px;border-radius:99px;background:var(--accent-soft);overflow:hidden}
+.p-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent-hi))}
+
+/* Preview Pane 2: Formula Spreadsheet */
+.p-sheet{background:var(--surface);border:1px solid var(--border);border-radius:11px;overflow:hidden}
+.p-sheet-bar{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-bottom:1px solid var(--border);background:var(--subtle);font-size:12px}
+.p-sheet-bar code{font-family:var(--mono);color:var(--accent);font-weight:500}
+.p-sheet table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.p-sheet th,.p-sheet td{padding:9px 12px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);text-align:left}
+.p-sheet th{background:var(--subtle);color:var(--muted);font-weight:500;font-size:11.5px}
+.p-sheet td.num{text-align:right;font-family:var(--mono)}
+.p-sheet td.inp{color:#2563EB}
+[data-theme="dark"] .p-sheet td.inp{color:#60A5FA}
+.p-sheet td.fml{color:var(--accent);font-weight:500}
+.p-sheet tr.tot td{background:var(--subtle);font-weight:600}
+
+/* Preview Pane 3: ELK Architecture Diagram */
+.p-diag{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:18px;overflow-x:auto;background-image:radial-gradient(color-mix(in srgb,var(--ink) 10%,transparent) 1px,transparent 1px);background-size:18px 18px}
+.p-diag svg{display:block;width:100%;height:auto;min-width:640px}
+
+/* Preview Pane 4: Context Graph */
+.p-cg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:center;padding:12px 6px}
+.cg-col{display:flex;flex-direction:column;gap:12px}
+.cg-lbl{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.cg-node{background:var(--surface);border:1px solid var(--border-strong);border-left:3px solid var(--nc,var(--accent));border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.cg-node b{font-size:13px;font-weight:600}
+.cg-node span{font-size:11.5px;color:var(--muted)}
+
+/* Ecosystem Strip */
+.strip{padding:44px 0;border-bottom:1px solid var(--border)}
+.strip-lbl{text-align:center;font-size:12px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:16px}
+.pills{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.pill{padding:6px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;font-weight:500;color:var(--ink2)}
+
+/* Sections */
+.sec{padding:76px 0}
+.sec.alt{border-top:1px solid var(--border)}
+.sec-h{max-width:640px;margin-bottom:38px}
+.sec-h .kicker{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+.sec-h h2{font-family:var(--serif);font-size:clamp(30px,4vw,42px);font-weight:500;letter-spacing:-.025em;line-height:1.1;margin-bottom:12px}
+.sec-h p{color:var(--muted);font-size:15.5px;line-height:1.6}
+
+.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.fcard{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:10px}
+.fcard-ic{width:36px;height:36px;border-radius:9px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;margin-bottom:4px}
+.fcard h3{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.fcard p{font-size:13.5px;color:var(--muted);line-height:1.58}
+
+/* Deploy Code Switcher */
+.deploy-box{border-radius:14px;background:var(--code-bg);color:var(--code-fg);border:1px solid rgba(255,255,255,.1);overflow:hidden;box-shadow:var(--shadow)}
+.deploy-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
+.dtabs{display:flex;gap:4px;flex-wrap:wrap}
+.dtab{border:0;background:transparent;color:#A1A1AA;font-size:12.5px;font-weight:500;padding:5px 11px;border-radius:7px;transition:all .14s}
+.dtab:hover{color:#FFFFFF}
+.dtab.on{background:rgba(255,255,255,.12);color:#FFFFFF}
+.copybtn{height:28px;padding:0 11px;border-radius:7px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#E4E4E7;font-size:12px;font-weight:500}
+.copybtn:hover{background:rgba(255,255,255,.14)}
+.deploy-code{padding:20px 22px;font-family:var(--mono);font-size:13px;line-height:1.65;overflow-x:auto;white-space:pre;color:#E4E4E7}
+
+/* Open Source vs Hosted Cloud */
+.tiers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.tier{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px}
+.tier.hi{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+.tier-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.tier-top h3{font-size:19px;font-weight:600;letter-spacing:-.015em}
+.tbadge{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+.tier-price{font-family:var(--serif);font-size:34px;font-weight:500;letter-spacing:-.02em}
+.tier-price span{font-family:var(--sans);font-size:13px;color:var(--muted);font-weight:400}
+.tlist{list-style:none;display:flex;flex-direction:column;gap:9px;font-size:13.5px;color:var(--ink2);flex:1}
+.tlist li{display:flex;align-items:flex-start;gap:9px}
+.tlist li::before{content:'✓';color:var(--accent);font-weight:700;flex:none}
+.waitlist{display:flex;gap:8px;flex-wrap:wrap}
+.waitlist input{flex:1;min-width:190px;height:38px;border-radius:9px;border:1px solid var(--border-strong);background:var(--bg);color:var(--ink);padding:0 12px;font-size:13.5px;outline:none}
+.waitlist input:focus{border-color:var(--accent)}
+.wl-msg{font-size:12.5px;color:var(--accent);min-height:18px}
+
+/* Footer */
+.foot{border-top:1px solid var(--border);padding:34px 0 48px;color:var(--muted);font-size:13px}
+.foot-in{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.foot-links{display:flex;gap:20px;flex-wrap:wrap}
+.foot-links a:hover{color:var(--ink)}
+
+@media(max-width:860px){
+  .nav-links{display:none}
+  .cols3,.tiers,.p-grid2,.p-cg{grid-template-columns:1fr}
+  .p-kpis{grid-template-columns:repeat(2,1fr)}
+  .stage-url{display:none}
+}
+@media(max-width:560px){
+  .wrap,.nav-in{padding:0 16px}
+  .hero{padding:52px 0 28px}
+  .stage-body{padding:14px}
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-in">
+    <a href="#" class="brand">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="3" y="3" width="12.5" height="12.5" rx="3" stroke="currentColor" stroke-width="2"/><rect x="8.5" y="8.5" width="12.5" height="12.5" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2"/><circle cx="14.75" cy="14.75" r="1.75" fill="#34B395"/></svg>
+      </span>
+      <span>Chartes</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">Product</a>
+      <a href="#deploy">Deploy</a>
+      <a href="#cloud">Cloud</a>
+      <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <div class="nav-r">
+      <button class="iconbtn" id="themeBtn" aria-label="Toggle theme" title="Toggle light / dark">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <a href="#deploy" class="btn pri sm">Deploy Free</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div class="eyebrow"><i></i>Open Source · Single Go Binary · MCP Apps + Native Office</div>
+      <h1>Own your AI deliverables.</h1>
+      <p>One vendor-neutral MCP workspace that turns Claude, ChatGPT, Gemini, Cursor, and local models into live interactive apps, formula Excel/PowerPoint/Word files, and ELK diagrams — synced straight to your own cloud.</p>
+      <div class="hero-acts">
+        <a href="#deploy" class="btn pri">Quickstart (60s)</a>
+        <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener" class="btn outline">View on GitHub</a>
+        <a href="#cloud" class="btn outline">Hosted Cloud Beta</a>
+      </div>
+      <div class="hero-note">Run anywhere: <code>docker compose up -d</code> · <code>helm install chartes ./deploy/helm/chartes</code></div>
+
+      <!-- Interactive Product Preview -->
+      <div class="stage-card">
+        <div class="stage-bar">
+          <div class="dots"><span></span><span></span><span></span></div>
+          <div class="stabs" role="tablist">
+            <button class="stab on" data-pane="dash">Interactive App</button>
+            <button class="stab" data-pane="sheet">Formula Excel</button>
+            <button class="stab" data-pane="diag">ELK Diagram</button>
+            <button class="stab" data-pane="graph">Context Graph</button>
+          </div>
+          <div class="stage-url" id="stageUrl">chartes.ai/a/q2-operations-margin-dashboard</div>
+        </div>
+        <div class="stage-body">
+          <!-- Pane 1: Interactive Dashboard -->
+          <div class="pane on" id="pane-dash">
+            <div class="p-kpis">
+              <div class="p-kpi"><div class="k-l">Q2 Operating Plan</div><div class="k-v">$26,630</div><div class="k-d">5 certified line items</div></div>
+              <div class="p-kpi"><div class="k-l">Projected ARR</div><div class="k-v" id="demoArr">$43,200</div><div class="k-d">82% gross margin</div></div>
+              <div class="p-kpi"><div class="k-l">Synced Drive Files</div><div class="k-v">14</div><div class="k-d">SharePoint + S3 + .xlsx</div></div>
+              <div class="p-kpi"><div class="k-l">Connected Models</div><div class="k-v">4</div><div class="k-d">Claude · GPT · Cursor · Local</div></div>
+            </div>
+            <div class="p-grid2">
+              <div class="p-box">
+                <h4><span>Spend Allocation</span><span style="font-weight:400;color:var(--muted);font-size:12px">Synced from Q2 Budget (.xlsx)</span></h4>
+                <div class="p-bar"><span>Inference Compute</span><div class="p-track"><div class="p-fill" style="width:88%"></div></div><span style="text-align:right;font-family:var(--mono)">$12,800</span></div>
+                <div class="p-bar"><span>Security &amp; Audit</span><div class="p-track"><div class="p-fill" style="width:42%"></div></div><span style="text-align:right;font-family:var(--mono)">$4,500</span></div>
+                <div class="p-bar"><span>Docs &amp; Community</span><div class="p-track"><div class="p-fill" style="width:34%"></div></div><span style="text-align:right;font-family:var(--mono)">$3,600</span></div>
+                <div class="p-bar"><span>Cloud Storage</span><div class="p-track"><div class="p-fill" style="width:28%"></div></div><span style="text-align:right;font-family:var(--mono)">$2,880</span></div>
+              </div>
+              <div class="p-box">
+                <h4><span>Interactive Seat Model</span><span id="demoSeatsLbl" style="color:var(--accent);font-family:var(--mono)">180 seats</span></h4>
+                <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">Drag the slider — live apps built by any model run locally or in sandboxed SQLite backends.</p>
+                <input id="demoSeats" type="range" min="60" max="500" step="10" value="180" style="width:100%;accent-color:var(--accent);margin-bottom:14px">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;padding-top:10px;border-top:1px solid var(--border)">
+                  <span style="color:var(--muted)">Quarterly Net Contribution</span>
+                  <b id="demoNet" style="font-family:var(--mono);color:var(--accent)">-$15,830</b>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 2: Formula Excel -->
+          <div class="pane" id="pane-sheet">
+            <div class="p-sheet">
+              <div class="p-sheet-bar">
+                <span><b>D7</b> · <code>=SUM(D2:D6)</code></span>
+                <span style="color:var(--muted)">Compiles to native editable <b>.xlsx</b> with live Excel formulas</span>
+              </div>
+              <table>
+                <thead><tr><th>#</th><th>Line Item</th><th>Units</th><th>Unit Cost ($)</th><th>Quarterly Total ($)</th><th>Share %</th></tr></thead>
+                <tbody>
+                  <tr><td>2</td><td>Dedicated Inference Compute</td><td class="num inp">4</td><td class="num inp">$3,200</td><td class="num fml">=B2*C2 → $12,800</td><td class="num fml">48.1%</td></tr>
+                  <tr><td>3</td><td>Security &amp; Compliance Audit</td><td class="num inp">1</td><td class="num inp">$4,500</td><td class="num fml">=B3*C3 → $4,500</td><td class="num fml">16.9%</td></tr>
+                  <tr><td>4</td><td>Developer Docs &amp; Community</td><td class="num inp">2</td><td class="num inp">$1,800</td><td class="num fml">=B4*C4 → $3,600</td><td class="num fml">13.5%</td></tr>
+                  <tr><td>5</td><td>Cloud Storage &amp; Sync</td><td class="num inp">12</td><td class="num inp">$240</td><td class="num fml">=B5*C5 → $2,880</td><td class="num fml">10.8%</td></tr>
+                  <tr><td>6</td><td>Team Enablement</td><td class="num inp">3</td><td class="num inp">$950</td><td class="num fml">=B6*C6 → $2,850</td><td class="num fml">10.7%</td></tr>
+                  <tr class="tot"><td>7</td><td>Total Q2 Operating Plan</td><td></td><td></td><td class="num fml">=SUM(D2:D6) → $26,630</td><td class="num fml">100.0%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Pane 3: ELK Diagram -->
+          <div class="pane" id="pane-diag">
+            <div class="p-diag">
+              <svg viewBox="0 0 920 245" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect x="12" y="20" width="176" height="205" rx="14" fill="currentColor" fill-opacity="0.03" stroke="currentColor" stroke-opacity="0.16"/>
+                <text x="26" y="42" font-size="10" font-weight="600" letter-spacing="0.06em" fill="currentColor" fill-opacity="0.55">1. AI CLIENTS</text>
+                <rect x="28" y="60" width="144" height="36" rx="18" fill="var(--d-pill-bg)" stroke="var(--d-pill-bdr)" stroke-width="1.4"/>
+                <text x="100" y="82" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-pill-ink)">Claude / ChatGPT</text>
+                <rect x="28" y="112" width="144" height="36" rx="18" fill="var(--d-pill-bg)" stroke="var(--d-pill-bdr)" stroke-width="1.4"/>
+                <text x="100" y="134" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-pill-ink)">Cursor / VS Code</text>
+                <rect x="28" y="164" width="144" height="36" rx="18" fill="var(--d-pill-bg)" stroke="var(--d-pill-bdr)" stroke-width="1.4"/>
+                <text x="100" y="186" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-pill-ink)">Ollama / Local</text>
+
+                <path d="M172 78 H222 V130 H256 M172 130 H256 M172 182 H222 V130" stroke="#94A3B8" stroke-width="1.5"/>
+
+                <rect x="242" y="76" width="184" height="108" rx="14" fill="currentColor" fill-opacity="0.03" stroke="currentColor" stroke-opacity="0.16"/>
+                <text x="256" y="98" font-size="10" font-weight="600" letter-spacing="0.06em" fill="currentColor" fill-opacity="0.55">2. AUTH &amp; MCP</text>
+                <polygon points="268,112 400,112 412,132 400,152 268,152 256,132" fill="var(--d-hex-bg)" stroke="var(--d-hex-bdr)" stroke-width="1.4"/>
+                <text x="334" y="136" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-hex-ink)">OAuth 2.1 + OIDC</text>
+
+                <path d="M412 132 H488" stroke="#94A3B8" stroke-width="1.5"/>
+
+                <rect x="472" y="20" width="206" height="205" rx="14" fill="currentColor" fill-opacity="0.03" stroke="currentColor" stroke-opacity="0.16"/>
+                <text x="486" y="42" font-size="10" font-weight="600" letter-spacing="0.06em" fill="currentColor" fill-opacity="0.55">3. CHARTES ENGINE</text>
+                <rect x="488" y="64" width="174" height="42" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+                <text x="575" y="89" text-anchor="middle" font-size="12.5" font-weight="500" fill="currentColor">Go Server + RBAC</text>
+                <rect x="488" y="118" width="174" height="42" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+                <text x="575" y="143" text-anchor="middle" font-size="12.5" font-weight="500" fill="currentColor">React &amp; Office Studio</text>
+                <rect x="488" y="172" width="174" height="36" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+                <text x="575" y="194" text-anchor="middle" font-size="12" font-weight="500" fill="currentColor">ELK + Whiteboard</text>
+
+                <path d="M662 85 H732 M662 139 H732 M662 190 H702 V139" stroke="#94A3B8" stroke-width="1.5"/>
+
+                <rect x="716" y="20" width="192" height="205" rx="14" fill="currentColor" fill-opacity="0.03" stroke="currentColor" stroke-opacity="0.16"/>
+                <text x="730" y="42" font-size="10" font-weight="600" letter-spacing="0.06em" fill="currentColor" fill-opacity="0.55">4. YOUR STORAGE</text>
+                <rect x="732" y="62" width="160" height="40" rx="10" fill="var(--d-db-bg)" stroke="var(--d-db-bdr)" stroke-width="1.4"/>
+                <text x="812" y="86" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-db-ink)">SharePoint / Drive</text>
+                <rect x="732" y="116" width="160" height="40" rx="10" fill="var(--d-db-bg)" stroke="var(--d-db-bdr)" stroke-width="1.4"/>
+                <text x="812" y="140" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-db-ink)">AWS S3 / R2 / GCS</text>
+                <rect x="732" y="170" width="160" height="38" rx="10" fill="var(--d-db-bg)" stroke="var(--d-db-bdr)" stroke-width="1.4"/>
+                <text x="812" y="193" text-anchor="middle" font-size="12" font-weight="500" fill="var(--d-db-ink)">Local PVC / SQLite</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Pane 4: Context Graph -->
+          <div class="pane" id="pane-graph">
+            <div class="p-cg">
+              <div class="cg-col">
+                <div class="cg-lbl">1. Source of Truth</div>
+                <div class="cg-node" style="--nc:#22C55E"><b>Q2 Operating Budget (.xlsx)</b><span>Certified · Finance Space · v3</span></div>
+                <div class="cg-node" style="--nc:#3B82F6"><b>SharePoint · /Finance/Q2</b><span>Synced with .workspace.json sidecar</span></div>
+              </div>
+              <div class="cg-col">
+                <div class="cg-lbl">2. Derived Deliverables</div>
+                <div class="cg-node" style="--nc:#22C55E"><b>Q2 Margin Dashboard</b><span>Interactive App · 2 calculations linked</span></div>
+                <div class="cg-node" style="--nc:#34B395"><b>Board Strategy Deck (.pptx)</b><span>Editorial Slides · Speaker Notes</span></div>
+              </div>
+              <div class="cg-col">
+                <div class="cg-lbl">3. Downstream &amp; Blast Radius</div>
+                <div class="cg-node" style="--nc:#F59E0B"><b>Q2 Open-Core Launch Brief</b><span>Auto-flags stale if upstream changes</span></div>
+                <div class="cg-node" style="--nc:#34B395"><b>Launch Roadmap Whiteboard</b><span>6 stickies · 4 linked milestones</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="strip">
+    <div class="wrap">
+      <div class="strip-lbl">Works across every AI model, MCP client, and cloud</div>
+      <div class="pills">
+        <span class="pill">Claude Web &amp; Code</span>
+        <span class="pill">ChatGPT</span>
+        <span class="pill">Gemini</span>
+        <span class="pill">Cursor</span>
+        <span class="pill">VS Code</span>
+        <span class="pill">Ollama &amp; Local LLMs</span>
+        <span class="pill">OneDrive &amp; SharePoint</span>
+        <span class="pill">Google Drive</span>
+        <span class="pill">AWS S3 &amp; R2</span>
+        <span class="pill">Google Cloud Storage</span>
+        <span class="pill">Kubernetes &amp; Helm</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="features">
+    <div class="wrap">
+      <div class="sec-h">
+        <div class="kicker">Why Chartes</div>
+        <h2>Built for real work, not trapped in a chat sidebar.</h2>
+        <p>Start an analysis in Claude, iterate with Codex or a local model, export real Excel formulas and PowerPoint decks, and govern access with your existing identity provider.</p>
+      </div>
+      <div class="cols3">
+        <div class="fcard">
+          <div class="fcard-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M11 7h4a2 2 0 0 1 2 2v4M7 11v4a2 2 0 0 0 2 2h4"/></svg></div>
+          <h3>Zero vendor lock-in</h3>
+          <p>Every AI connects over Streamable HTTP MCP, stdio, or inline MCP Apps (<code>ui://chartes/canvas</code>). Switch models mid-project without losing a single version, comment, or URL.</p>
+        </div>
+        <div class="fcard">
+          <div class="fcard-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></div>
+          <h3>Real Office files &amp; 7 live studios</h3>
+          <p>Compile native Excel workbooks with live formulas, editable 16:9 PowerPoint decks with speaker notes, formatted Word docs, sandboxed React apps, whiteboards, 3D scenes, and ELK diagrams.</p>
+        </div>
+        <div class="fcard">
+          <div class="fcard-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <h3>Enterprise governance included</h3>
+          <p>Zero-dependency OIDC/JWKS SSO, upstream MCP Gateway CIDR trust, Space-level ACLs, scoped API keys, immutable audit logs, Brand Kit extraction, and automatic S3/GCS/Drive sidecars.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec alt" id="deploy">
+    <div class="wrap">
+      <div class="sec-h">
+        <div class="kicker">Self-Host Anywhere</div>
+        <h2>Up and running in 60 seconds.</h2>
+        <p>Single Go binary or Docker container. Deploy on your laptop, homelab, Kubernetes cluster, AWS ECS / App Runner, or Google Cloud Run — no mandatory external database required.</p>
+      </div>
+
+      <div class="deploy-box">
+        <div class="deploy-bar">
+          <div class="dtabs">
+            <button class="dtab on" data-code="docker">Docker Compose</button>
+            <button class="dtab" data-code="helm">Kubernetes (Helm)</button>
+            <button class="dtab" data-code="binary">Single Go Binary</button>
+            <button class="dtab" data-code="mcp">Connect MCP</button>
+          </div>
+          <button class="copybtn" id="copyCodeBtn">Copy</button>
+        </div>
+        <pre class="deploy-code" id="deployCode"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec alt" id="cloud">
+    <div class="wrap">
+      <div class="sec-h">
+        <div class="kicker">Open Core</div>
+        <h2>Free to self-host forever. Managed cloud when your team wants it.</h2>
+      </div>
+      <div class="tiers">
+        <div class="tier">
+          <div class="tier-top">
+            <h3>Self-Hosted</h3>
+            <span class="tbadge">MIT License</span>
+          </div>
+          <div class="tier-price">$0 <span>/ forever</span></div>
+          <ul class="tlist">
+            <li>Single Go binary, Docker, Helm chart, AWS &amp; GCP Terraform packs</li>
+            <li>All 7 live studios + native .xlsx / .pptx / .docx compilers</li>
+            <li>Streamable HTTP MCP, stdio proxy, and inline MCP Apps</li>
+            <li>OneDrive, SharePoint, Google Drive, Dropbox, AWS S3/R2 &amp; GCS sync</li>
+            <li>OIDC/JWKS SSO, Space RBAC, scoped MCP keys &amp; audit logs</li>
+          </ul>
+          <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener" class="btn outline">Get Started on GitHub</a>
+        </div>
+
+        <div class="tier hi">
+          <div class="tier-top">
+            <h3>Chartes Cloud</h3>
+            <span class="tbadge">Early Access</span>
+          </div>
+          <div class="tier-price">Team Cloud <span>/ hosted on chartes.ai</span></div>
+          <ul class="tlist">
+            <li>Zero-ops managed workspaces with isolated React &amp; Office builders</li>
+            <li>Turnkey Microsoft Entra ID &amp; Google Workspace group sync</li>
+            <li>Custom domain, automatic backups &amp; managed cloud storage OAuth</li>
+            <li>Dedicated VPC peering &amp; priority engineering support</li>
+          </ul>
+          <form class="waitlist" id="wlForm">
+            <input type="email" id="wlEmail" required placeholder="you@company.com" aria-label="Work email">
+            <button type="submit" class="btn pri">Request Access</button>
+          </form>
+          <div class="wl-msg" id="wlMsg"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div><b>Chartes</b> · <i>χάρτης</i> (sheet, map, charter) · Open-source under MIT</div>
+    <div class="foot-links">
+      <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/chartes-ai/chartes/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      <a href="https://github.com/chartes-ai/chartes/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+const CODE_SNIPPETS = {
+  docker: `git clone https://github.com/chartes-ai/chartes.git
+cd chartes
+cp .env.example .env
+# Set CHARTES_TOKEN in .env (CHARTES_DEMO=true seeds 6 showcase deliverables)
+docker compose up -d
+
+# Open http://localhost:4200 and click "Connect AI"`,
+  helm: `helm install chartes ./deploy/helm/chartes \\
+  --namespace chartes --create-namespace \\
+  --set config.publicUrl=https://chartes.example.com \\
+  --set secrets.token=replace-with-strong-token \\
+  --set config.s3Bucket=my-deliverables-bucket \\
+  --set ingress.enabled=true`,
+  binary: `go build -o chartes ./cmd/chartes
+CHARTES_TOKEN=dev-secret ./chartes serve \\
+  --listen 127.0.0.1:4200 \\
+  --data ./data \\
+  --demo`,
+  mcp: `# Streamable HTTP MCP (Claude, ChatGPT, Cursor, VS Code)
+URL:    https://your-chartes-host/mcp
+Auth:   OAuth 2.1 + PKCE  (or header: Authorization: Bearer $CHARTES_TOKEN)
+Skill:  https://your-chartes-host/SKILL.md
+
+# Or stdio proxy for any local MCP client:
+CHARTES_TOKEN=$TOKEN chartes mcp --url http://localhost:4200`
+};
+
+const URL_MAP = {
+  dash:  'chartes.ai/a/q2-operations-margin-dashboard',
+  sheet: 'chartes.ai/a/q2-operating-budget-model',
+  diag:  'chartes.ai/a/chartes-system-architecture',
+  graph: 'chartes.ai/context'
+};
+
+// Theme toggle
+const savedTheme = localStorage.getItem('chartes_site_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+document.documentElement.setAttribute('data-theme', savedTheme);
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('chartes_site_theme', next);
+});
+
+// Interactive preview tabs
+document.querySelectorAll('.stab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.pane;
+    document.querySelectorAll('.stab').forEach(b => b.classList.toggle('on', b === btn));
+    document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + id));
+    document.getElementById('stageUrl').textContent = URL_MAP[id] || 'chartes.ai';
+  });
+});
+
+// Interactive seat model slider inside preview
+const seatsEl = document.getElementById('demoSeats');
+const fmtUSD = n => (n < 0 ? '-' : '') + '$' + Math.abs(Math.round(n)).toLocaleString();
+function updateDemo() {
+  const s = +seatsEl.value;
+  document.getElementById('demoSeatsLbl').textContent = s + ' seats';
+  document.getElementById('demoArr').textContent = fmtUSD(s * 20 * 12);
+  const net = s * 20 * 3 * 0.82 - 26630;
+  document.getElementById('demoNet').textContent = fmtUSD(net);
+}
+seatsEl.addEventListener('input', updateDemo);
+updateDemo();
+
+// Deploy snippet tabs + Copy button
+let activeCode = 'docker';
+const codeEl = document.getElementById('deployCode');
+function renderCode(key) {
+  activeCode = key;
+  codeEl.textContent = CODE_SNIPPETS[key];
+  document.querySelectorAll('.dtab').forEach(b => b.classList.toggle('on', b.dataset.code === key));
+}
+document.querySelectorAll('.dtab').forEach(b => b.addEventListener('click', () => renderCode(b.dataset.code)));
+renderCode('docker');
+document.getElementById('copyCodeBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(CODE_SNIPPETS[activeCode]);
+    const btn = document.getElementById('copyCodeBtn');
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+  } catch(_) {}
+});
+
+// Early Access waitlist form (wire endpoint via window.CHARTES_WAITLIST_URL or mailto fallback)
+document.getElementById('wlForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('wlEmail').value.trim();
+  const msg = document.getElementById('wlMsg');
+  if (!email) return;
+  if (window.CHARTES_WAITLIST_URL) {
+    try {
+      const r = await fetch(window.CHARTES_WAITLIST_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+      if (r.ok) { msg.textContent = 'Added to the Chartes Cloud early access list.'; document.getElementById('wlEmail').value = ''; return; }
+    } catch(_) {}
+  }
+  const subj = encodeURIComponent('Chartes Cloud Early Access');
+  const body = encodeURIComponent('Please add ' + email + ' to the Chartes Cloud early access beta.');
+  window.location.href = 'mailto:hello@chartes.ai?subject=' + subj + '&body=' + body;
+  msg.textContent = 'Opening email draft to hello@chartes.ai — or connect a form endpoint anytime.';
+});
+</script>
+</body>
+</html>

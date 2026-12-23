@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go Vet & Race Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Race tests
+        run: go test -race -count=1 ./...
+
+      - name: Build CLI binary
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o chartes ./cmd/chartes && ./chartes version
+
+  deploy-lint:
+    name: Validate Helm & Cloud Manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint Helm chart
+        run: helm lint deploy/helm/chartes
+
+      - name: Render Helm chart templates
+        run: helm template chartes deploy/helm/chartes --set secrets.token=ci-test --set ingress.enabled=true > /dev/null
+
+      - name: Validate static YAML & JSON manifests
+        run: |
+          python3 - << 'EOF'
+          import json, pathlib, yaml
+          for p in pathlib.Path("deploy").rglob("*.json"):
+              json.loads(p.read_text())
+          for p in list(pathlib.Path("deploy/k8s").glob("*.yaml")) + list(pathlib.Path("deploy/gcp").glob("*.yaml")):
+              list(yaml.safe_load_all(p.read_text()))
+          print("All deploy manifests valid")
+          EOF
+
+  docker-build:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
