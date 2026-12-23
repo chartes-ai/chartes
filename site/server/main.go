@@ -415,8 +415,45 @@ func (s *SiteServer) handleStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	clean := filepath.Clean("/" + r.URL.Path)
 	if clean == "/" || clean == "/index.html" {
+		// Content negotiation for AI agents requesting markdown/plain text at /
+		acc := strings.ToLower(r.Header.Get("Accept"))
+		if clean == "/" && (strings.Contains(acc, "text/markdown") || (strings.Contains(acc, "text/plain") && !strings.Contains(acc, "text/html"))) {
+			llmsPath := filepath.Join(s.siteDir, "llms.txt")
+			if _, err := os.Stat(llmsPath); err == nil {
+				w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+				w.Header().Set("Cache-Control", "public, max-age=300")
+				w.Header().Set("Vary", "Accept")
+				http.ServeFile(w, r, llmsPath)
+				return
+			}
+		}
 		w.Header().Set("Cache-Control", "public, max-age=300")
+		w.Header().Set("Vary", "Accept")
 		http.ServeFile(w, r, filepath.Join(s.siteDir, "index.html"))
+		return
+	}
+
+	// Machine-readable agent discovery files
+	switch clean {
+	case "/llms.txt", "/AGENTS.md", "/agents.md", "/SKILL.md", "/skill.md":
+		name := strings.TrimPrefix(clean, "/")
+		if name == "agents.md" {
+			name = "AGENTS.md"
+		} else if name == "skill.md" {
+			name = "SKILL.md"
+		}
+		full := filepath.Join(s.siteDir, name)
+		if _, err := os.Stat(full); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(name, ".md") {
+			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		} else {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		http.ServeFile(w, r, full)
 		return
 	}
 

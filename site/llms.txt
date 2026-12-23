@@ -1,0 +1,37 @@
+# Chartes
+
+> Open-source (Apache 2.0), single-binary Go workspace and MCP App server that turns Claude, ChatGPT, Gemini, Cursor, VS Code, Codex, and local models into live interactive apps, real formula Excel workbooks (.xlsx), PowerPoint decks (.pptx), Word docs (.docx), ELK diagrams, and whiteboards — synced to OneDrive, SharePoint, Google Drive, Dropbox, AWS S3/R2, and GCS.
+
+## Quick Links
+- Website: https://chartes.ai
+- Live Demo (read-only): https://demo.chartes.ai
+- GitHub Repository: https://github.com/chartes-ai/chartes
+- Container Image (multi-arch amd64/arm64): ghcr.io/chartes-ai/chartes:latest
+- Agent Integration Guide: https://chartes.ai/AGENTS.md
+- Portable Authoring Skill: https://chartes.ai/SKILL.md
+
+## Run in 10 Seconds
+```bash
+docker run --rm -p 4200:4200 \
+  -e CHARTES_DEMO=true \
+  ghcr.io/chartes-ai/chartes:latest
+```
+
+## Connect via MCP
+- Streamable HTTP MCP endpoint: `https://<your-chartes-host>/mcp`
+- Auth: OAuth 2.1 + PKCE, `Authorization: Bearer <token>`, `X-Chartes-Token`, or OIDC JWT (Entra ID `tid`, Google Workspace `hd`, Okta, Auth0, Keycloak)
+- Stdio proxy: `CHARTES_TOKEN=<token> chartes mcp --url https://<your-chartes-host>`
+- Inline MCP App resource: `ui://chartes/canvas`
+
+## Core MCP Tools
+- `artifact_create` — create `react`, `html`, `sheet`, `doc`, `slides`, `mermaid`, `whiteboard`, `3d`, or `svg` deliverables in a named `space` / `folder`
+- `artifact_update` — create a new tracked version of an existing deliverable
+- `artifact_get` — fetch metadata, content, version history, and export URLs (compact payloads; compiled HTML lazy-loaded by MCP App host)
+- `artifact_list` / `artifact_search` — browse or search across Team Spaces
+- `artifact_set_sources` — record data lineage (`Sources & Calculations`) for the Context Graph
+- `artifact_export` — export `.xlsx` (pure Go), `.pptx` / `.docx` (Node runtime in Docker with pure-Go OOXML fallback), `.html`, `.svg`, `.png`
+- `artifact_sync` — publish directly to OneDrive, SharePoint, Google Drive, Dropbox, AWS S3/R2, GCS, or local mirror
+
+## Enterprise & Self-Hosting
+- Auth & SSO: Microsoft Entra ID (`CHARTES_OIDC_ALLOWED_TENANT_IDS` + `/common/v2.0`), Google Workspace (`CHARTES_OIDC_ALLOWED_HOSTED_DOMAINS`), native browser OIDC PKCE (`/auth/oidc/login`), upstream MCP Gateway trust (`TrustedProxyCIDRs`, `X-Gateway-Secret`), Space RBAC, scoped MCP keys (`ka_live_*`), immutable audit logs.
+- Deploy targets: Docker / Compose, Kubernetes Helm chart (`deploy/helm/chartes`), Kustomize (`deploy/k8s`), AWS ECS / App Runner Terraform (`deploy/aws`), GCP Cloud Run / GKE Terraform (`deploy/gcp`), Railway (`deploy/railway`).

@@ -12,6 +12,10 @@ RUN apk add --no-cache ca-certificates curl
 WORKDIR /srv
 COPY --from=builder /out/chartes-site /usr/local/bin/chartes-site
 COPY index.html /srv/public/index.html
+COPY llms.txt /srv/public/llms.txt
+COPY AGENTS.md /srv/public/AGENTS.md
+COPY SKILL.md /srv/public/SKILL.md
+COPY media/ /srv/public/media/
 RUN mkdir -p /data
 
 ENV PORT=8080 \

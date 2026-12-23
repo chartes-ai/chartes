@@ -246,3 +246,43 @@ func TestExportAuthAndStaticAndRedirects(t *testing.T) {
 		t.Fatalf("expected index.html, got %d", idxRec.Code)
 	}
 }
+
+func TestAgentDiscoveryEndpointsAndContentNegotiation(t *testing.T) {
+	srv, _, _ := newTestServer(t, "")
+	if err := os.WriteFile(filepath.Join(srv.siteDir, "llms.txt"), []byte("# Chartes\nMCP workspace\n"), 0o644); err != nil {
+		t.Fatalf("write llms.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(srv.siteDir, "AGENTS.md"), []byte("# Chartes for Agents\n"), 0o644); err != nil {
+		t.Fatalf("write AGENTS.md: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(srv.siteDir, "SKILL.md"), []byte("# Chartes Skill\n"), 0o644); err != nil {
+		t.Fatalf("write SKILL.md: %v", err)
+	}
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/llms.txt", "# Chartes"},
+		{"/AGENTS.md", "# Chartes for Agents"},
+		{"/SKILL.md", "# Chartes Skill"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "https://chartes.ai"+tc.path, nil)
+		req.Host = "chartes.ai"
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("%s: expected 200 containing %q, got %d: %s", tc.path, tc.want, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Accept: text/markdown on / serves llms.txt directly for AI agents
+	mdReq := httptest.NewRequest(http.MethodGet, "https://chartes.ai/", nil)
+	mdReq.Host = "chartes.ai"
+	mdReq.Header.Set("Accept", "text/markdown")
+	mdRec := httptest.NewRecorder()
+	srv.ServeHTTP(mdRec, mdReq)
+	if mdRec.Code != http.StatusOK || !strings.Contains(mdRec.Body.String(), "# Chartes") || !strings.Contains(mdRec.Header().Get("Content-Type"), "text/markdown") {
+		t.Fatalf("expected markdown negotiation on /, got %d ct=%q body=%q", mdRec.Code, mdRec.Header().Get("Content-Type"), mdRec.Body.String())
+	}
+}
