@@ -254,7 +254,7 @@ code,pre{font-family:var(--mono)}
       <div class="hero-left">
         <div class="hero-kicker"><span>CHARTES</span> · SINGLE-BINARY GO MCP WORKSPACE · v0.1.2</div>
         <h1>One workspace for every AI you use.</h1>
-        <p class="hero-sub">Stop trapping generated work inside one vendor's chat sidebar. Chartes connects Claude, ChatGPT, Gemini, Cursor, Codex, and local models over MCP to build live React apps, real formula Excel/PowerPoint/Word files, and ELK diagrams — stored in your own cloud.</p>
+        <p class="hero-sub">Connect Claude, ChatGPT, Gemini, Cursor, Codex, and local models to one shared workspace over MCP. Create interactive apps, formula Excel workbooks, slides, docs, and diagrams — versioned and synced to your own storage.</p>
         <div class="hero-acts">
           <a href="https://demo.chartes.ai" target="_blank" rel="noopener" class="btn pri">Open Live Demo →</a>
           <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener" class="btn out">GitHub (Apache 2.0)</a>
@@ -297,10 +297,10 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="band-h">
         <div>
-          <div class="mono-lbl"><b>01</b> / REAL INTERFACE — NOT A MOCKUP</div>
-          <h2>Inspect the actual workspace.</h2>
+          <div class="mono-lbl"><b>01</b> / WORKSPACE</div>
+          <h2>One place for apps, sheets, decks, and diagrams.</h2>
         </div>
-        <p>Captured directly from the live Chartes demo. Every deliverable is versioned, searchable across Team Spaces, and exportable to native files.</p>
+        <p>Switch views below or open any deliverable directly in the live demo.</p>
       </div>
 
       <div class="shot-shell">
@@ -331,10 +331,10 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="band-h">
         <div>
-          <div class="mono-lbl"><b>02</b> / ARCHITECTURE</div>
-          <h2>Built for multi-model teams, not demos.</h2>
+          <div class="mono-lbl"><b>02</b> / CAPABILITIES</div>
+          <h2>Single Go binary. No external database required.</h2>
         </div>
-        <p>No mandatory Postgres, Redis, or proprietary lock-in. Run locally on a laptop or across Kubernetes, AWS, and GCP.</p>
+        <p>Versioned filesystem store with per-app SQLite. Run locally on a laptop, on a €4 VPS, on Railway, or in Kubernetes.</p>
       </div>
 
       <div class="spec-grid">
@@ -377,10 +377,10 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="band-h">
         <div>
-          <div class="mono-lbl"><b>03</b> / DEPLOY ANYWHERE</div>
-          <h2>Up in ten seconds. Ready for production.</h2>
+          <div class="mono-lbl"><b>03</b> / DEPLOY</div>
+          <h2>Self-host anywhere.</h2>
         </div>
-        <p>Multi-arch GHCR images (<code>amd64</code>/<code>arm64</code>) and single binaries for <b>Railway</b>, <b>Hetzner</b>, <b>Docker</b>, <b>Kubernetes / Helm</b>, <b>AWS</b>, <b>GCP</b>, <b>Fly.io</b>, <b>Render</b>, and <b>Vercel</b> (static/edge frontend).</p>
+        <p>Multi-arch GHCR images (<code>amd64</code>/<code>arm64</code>) and standalone binaries for <b>Railway</b>, <b>Hetzner</b>, <b>Docker</b>, <b>Kubernetes</b>, <b>AWS</b>, <b>GCP</b>, <b>Fly.io</b>, <b>Render</b>, and <b>Vercel</b> frontends.</p>
       </div>
 
       <div class="term">
@@ -405,12 +405,12 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="split2">
         <div class="split-col">
-          <div class="mono-lbl"><b>APACHE 2.0</b> / SELF-HOSTED</div>
-          <h3>Run the full core on your own hardware.</h3>
-          <p>Everything shown on this page — all 7 studios, MCP Apps, Office compilers, Entra/Google SSO, and cloud storage sync — is open source under Apache 2.0.</p>
+          <div class="mono-lbl"><b>APACHE 2.0</b> / OPEN SOURCE</div>
+          <h3>Self-hosted</h3>
+          <p>All seven studios, MCP Apps, Office compilers, Entra/Google SSO, and cloud storage sync are open source under Apache 2.0.</p>
           <ul class="chklist">
             <li>Pre-built Linux, macOS &amp; Windows binaries + multi-arch GHCR</li>
-            <li>Turnkey setups for Railway, Hetzner, Docker, Helm, AWS &amp; GCP</li>
+            <li>Deploy configs for Railway, Hetzner, Docker, Helm, AWS &amp; GCP</li>
             <li>Read-only public demo mode (<code>CHARTES_DEMO_READONLY=true</code>)</li>
           </ul>
           <div style="margin-top:auto;padding-top:10px;display:flex;gap:10px;flex-wrap:wrap">
@@ -421,8 +421,8 @@ code,pre{font-family:var(--mono)}
 
         <div class="split-col">
           <div class="mono-lbl"><b>CHARTES CLOUD</b> / EARLY ACCESS</div>
-          <h3>Hosted workspaces when you don't want to run infra.</h3>
-          <p>Managed Chartes workspaces on <code>chartes.ai</code> with isolated React/Office builders, verified Entra/Google OAuth apps, automated backups, and custom domains.</p>
+          <h3>Managed hosting</h3>
+          <p>Hosted workspaces on <code>chartes.ai</code> with isolated builders, pre-verified Entra and Google OAuth apps, automated backups, and custom domains.</p>
           <form class="waitlist" id="wlForm">
             <input type="email" id="wlEmail" required placeholder="you@company.com" aria-label="Work email">
             <button type="submit" class="btn pri">Join Waitlist</button>
