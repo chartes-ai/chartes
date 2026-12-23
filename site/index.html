@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chartes — Break Out of the Chat Sidebar</title>
-<meta name="description" content="Open-source (Apache 2.0) MCP workspace giving Claude, ChatGPT, Gemini, Cursor, Codex, and local models one home you own for live apps, formula Excel/PowerPoint/Word files, ELK diagrams, and cloud sync.">
-<meta property="og:title" content="Chartes — Break Out of the Chat Sidebar">
+<title>Chartes: Open Workspace for AI-Built Apps, Sheets, and Decks</title>
+<meta name="description" content="Open-source (Apache 2.0) MCP workspace for Claude, ChatGPT, Gemini, Cursor, Codex, and local models. Build live apps, formula Excel workbooks, PowerPoint decks, Word docs, and diagrams on your own infrastructure.">
+<meta property="og:title" content="Chartes: Open Workspace for AI-Built Apps, Sheets, and Decks">
 <meta property="og:description" content="Apache 2.0 MCP App server for live React apps, pure-Go formula .xlsx, editable .pptx/.docx, ELK diagrams, Entra/Google SSO, and OneDrive/SharePoint/Drive/S3/GCS sync.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://chartes.ai">
@@ -170,7 +170,7 @@ code,pre{font-family:var(--mono)}
 .split-col h3{font-size:17px;font-weight:600;letter-spacing:-.02em}
 .split-col p{font-size:13.5px;color:var(--muted);line-height:1.58}
 .chklist{list-style:none;display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--ink2);margin-top:2px}
-.chklist li::before{content:'— ';color:var(--acc);font-family:var(--mono)}
+.chklist li::before{content:'- ';color:var(--acc);font-family:var(--mono)}
 .waitlist{display:flex;gap:8px;margin-top:auto;padding-top:6px;flex-wrap:wrap}
 .waitlist input{flex:1;min-width:200px;height:36px;border-radius:7px;border:1px solid var(--line-hi);background:var(--bg);color:var(--ink);padding:0 12px;font-size:13px;outline:none}
 .waitlist input:focus{border-color:var(--acc)}
@@ -253,8 +253,8 @@ code,pre{font-family:var(--mono)}
     <div class="wrap hero-grid">
       <div class="hero-left">
         <div class="hero-kicker"><span>CHARTES</span> · OPEN-SOURCE MCP WORKSPACE · APACHE 2.0</div>
-        <h1>Break out of the chat sidebar.</h1>
-        <p class="hero-sub">Every AI assistant can build dashboards, financial models, decks, and diagrams — then leaves them stranded inside one chat history. Chartes gives Claude, ChatGPT, Gemini, Cursor, Codex, and local models one open workspace you own, with real Excel, PowerPoint, and Word exports synced to your own cloud.</p>
+        <h1>One workspace for apps, sheets, and decks from any AI.</h1>
+        <p class="hero-sub">Connect Claude, ChatGPT, Gemini, Cursor, Codex, or local models over MCP. Build live web apps, formula Excel workbooks, PowerPoint decks, Word docs, and diagrams, then sync them straight to OneDrive, SharePoint, Google Drive, S3, or your own server.</p>
         <div class="hero-acts">
           <a href="https://demo.chartes.ai" target="_blank" rel="noopener" class="btn pri">Open Live Demo →</a>
           <a href="https://github.com/chartes-ai/chartes" target="_blank" rel="noopener" class="btn out">GitHub (Apache 2.0)</a>
@@ -297,10 +297,10 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="band-h">
         <div>
-          <div class="mono-lbl"><b>01</b> / THE WORKSPACE</div>
-          <h2>Start in one model. Finish in another. Ship real files.</h2>
+          <div class="mono-lbl"><b>01</b> / WORKSPACE</div>
+          <h2>Apps, spreadsheets, decks, diagrams, and lineage in one place.</h2>
         </div>
-        <p>Switch views below or open any live deliverable in the public demo.</p>
+        <p>Switch tabs to browse the live demo workspace, or open any file directly.</p>
       </div>
 
       <div class="shot-shell">
@@ -331,10 +331,10 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="band-h">
         <div>
-          <div class="mono-lbl"><b>02</b> / WHY TEAMS SWITCH</div>
-          <h2>Portable across models. Ready for real company storage.</h2>
+          <div class="mono-lbl"><b>02</b> / ARCHITECTURE</div>
+          <h2>Single Go binary. No external database required.</h2>
         </div>
-        <p>No vendor lock-in and no mandatory database. Runs as a single Go binary with per-app SQLite on a laptop, a €4 Hetzner VPS, Railway, or Kubernetes.</p>
+        <p>Versioned file storage with per-app SQLite. Runs on a laptop, a €4 Hetzner VPS, Railway, or Kubernetes.</p>
       </div>
 
       <div class="spec-grid">
@@ -378,7 +378,7 @@ code,pre{font-family:var(--mono)}
       <div class="band-h">
         <div>
           <div class="mono-lbl"><b>03</b> / DEPLOY</div>
-          <h2>Your infrastructure. Your identity. Your files.</h2>
+          <h2>Run it on your own infrastructure.</h2>
         </div>
         <p>Multi-arch GHCR images (<code>amd64</code>/<code>arm64</code>) and standalone binaries for <b>Railway</b>, <b>Hetzner</b>, <b>Docker</b>, <b>Kubernetes</b>, <b>AWS</b>, <b>GCP</b>, <b>Fly.io</b>, <b>Render</b>, and <b>Vercel</b> frontends.</p>
       </div>
@@ -405,8 +405,8 @@ code,pre{font-family:var(--mono)}
     <div class="wrap">
       <div class="split2">
         <div class="split-col">
-          <div class="mono-lbl"><b>APACHE 2.0</b> / SELF-HOSTED</div>
-          <h3>Free to run forever.</h3>
+          <div class="mono-lbl"><b>APACHE 2.0</b> / OPEN SOURCE</div>
+          <h3>Self-hosted</h3>
           <p>All seven studios, MCP Apps, Office compilers, Entra/Google SSO, and cloud storage sync are open source under Apache 2.0.</p>
           <ul class="chklist">
             <li>Pre-built Linux, macOS &amp; Windows binaries + multi-arch GHCR</li>
@@ -421,8 +421,8 @@ code,pre{font-family:var(--mono)}
 
         <div class="split-col">
           <div class="mono-lbl"><b>CHARTES CLOUD</b> / EARLY ACCESS</div>
-          <h3>Managed hosting on chartes.ai</h3>
-          <p>Want the workspace without running servers or registering OAuth apps? Join the early-access waitlist for managed team hosting.</p>
+          <h3>Managed hosting</h3>
+          <p>Prefer hosted workspaces without running servers or registering OAuth apps? Join the early-access waitlist.</p>
           <form class="waitlist" id="wlForm">
             <input type="email" id="wlEmail" required placeholder="you@company.com" aria-label="Work email">
             <button type="submit" class="btn pri">Join Waitlist</button>
@@ -553,7 +553,7 @@ const SHOTS = {
   dashboard: {
     src: '/media/dashboard.png',
     alt: 'Interactive Q2 Operating Plan and Runway Explorer dashboard running inside Chartes',
-    cap: 'Live interactive app derived from the certified Q2 budget spreadsheet — drag sliders, filter scenarios, or export standalone HTML/PWA.',
+    cap: 'Interactive app linked to the Q2 budget spreadsheet. Drag sliders, filter scenarios, or export standalone HTML/PWA.',
     url: 'https://demo.chartes.ai/a/q2-operations-margin-dashboard',
     label: 'demo.chartes.ai/a/q2-operations-margin-dashboard'
   },
@@ -594,7 +594,7 @@ docker run --rm -p 4200:4200 \\
   ghcr.io/chartes-ai/chartes:latest
 
 # Open http://localhost:4200`,
-  railway: `# Railway (zero build minutes — pull the pre-built multi-arch GHCR image)
+  railway: `# Railway (zero build minutes, pre-built multi-arch GHCR image)
 # 1. New Project -> Deploy a Docker Image:
 ghcr.io/chartes-ai/chartes:latest
 
@@ -603,7 +603,7 @@ PORT=4200
 PUBLIC_URL=https://your-app.up.railway.app
 CHARTES_TOKEN=replace-with-strong-token
 CHARTES_DEMO=true`,
-  hetzner: `# Hetzner Cloud (~€4/mo CPX11/CX22 — single container + automatic HTTPS via Caddy)
+  hetzner: `# Hetzner Cloud (~€4/mo CPX11/CX22, single container + automatic HTTPS via Caddy)
 docker run -d --name chartes --restart unless-stopped \\
   -p 127.0.0.1:4200:4200 -v /var/lib/chartes:/data \\
   -e PUBLIC_URL=https://workspace.yourdomain.com \\
@@ -758,7 +758,7 @@ document.getElementById('wlForm').addEventListener('submit', async (e) => {
     try {
       const r = await fetch(window.CHARTES_WAITLIST_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
       if (r.ok) { msg.textContent = 'Added to the Chartes Cloud early access list.'; document.getElementById('wlEmail').value = ''; return; }
-      if (r.status === 429) { msg.textContent = 'Too many attempts — try again in a minute.'; return; }
+      if (r.status === 429) { msg.textContent = 'Too many attempts. Try again in a minute.'; return; }
     } catch(_) {}
   }
   const subj = encodeURIComponent('Chartes Cloud Early Access');
