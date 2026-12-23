@@ -39,7 +39,7 @@ Chartes decouples the deliverable from the AI vendor:
 ### Option 1: Docker Compose (recommended — includes React & Office compilers)
 
 ```bash
-git clone https://github.com/your-org/chartes.git
+git clone https://github.com/chartes-ai/chartes.git
 cd chartes
 cp .env.example .env
 # Edit CHARTES_TOKEN in .env
