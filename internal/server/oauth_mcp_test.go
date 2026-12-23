@@ -567,3 +567,98 @@ func TestDashboardPropertiesSourcesAndCertify(t *testing.T) {
 		t.Fatalf("workspace create failed: %d %s", wsRec.Code, wsRec.Body.String())
 	}
 }
+
+func TestMCPCompactPayloadLineageNumericAndSpaceEcho(t *testing.T) {
+	st, err := store.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	srv := New(st, nil, "mcp-tok", "https://chartes.example.com")
+	if _, err := srv.org.UpsertSpace(Space{ID: "finance", Name: "Finance", Visibility: "org"}); err != nil {
+		t.Fatalf("UpsertSpace: %v", err)
+	}
+
+	callTool := func(toolName string, args map[string]any) map[string]any {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      1,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": toolName, "arguments": args},
+		})
+		req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(payload))
+		req.Header.Set("Authorization", "Bearer mcp-tok")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s HTTP %d: %s", toolName, rec.Code, rec.Body.String())
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s decode: %v", toolName, err)
+		}
+		return resp
+	}
+
+	createResp := callTool("artifact_create", map[string]any{
+		"id":      "q3-dash",
+		"title":   "Q3 Dashboard",
+		"type":    "react",
+		"space":   "finance",
+		"content": "export default function App(){ return <div>Hello</div>; }",
+	})
+	rawCreate, _ := json.Marshal(createResp)
+	if !strings.Contains(string(rawCreate), `"space_id":"finance"`) || !strings.Contains(string(rawCreate), `"space":"Finance"`) {
+		t.Fatalf("expected space echo in artifact_create, got: %s", string(rawCreate))
+	}
+
+	bigBundle := "<!doctype html><html><body>" + strings.Repeat("x", 250_000) + "</body></html>"
+	if err := st.SetCompiledHTML("q3-dash", 1, bigBundle); err != nil {
+		t.Fatalf("SetCompiledHTML: %v", err)
+	}
+	getResp := callTool("artifact_get", map[string]any{"id": "q3-dash"})
+	rawGet, _ := json.Marshal(getResp)
+	if len(rawGet) > 15_000 {
+		t.Fatalf("expected compact MCP artifact_get (<15KB), got %d bytes", len(rawGet))
+	}
+	if !strings.Contains(string(rawGet), `"has_compiled_html":true`) {
+		t.Fatalf("expected has_compiled_html:true in slim payload: %s", string(rawGet))
+	}
+
+	bundleResp := callTool("artifact_get_bundle", map[string]any{"id": "q3-dash", "version": 1})
+	rawBundle, _ := json.Marshal(bundleResp)
+	if len(rawBundle) < 250_000 {
+		t.Fatalf("expected full bundle from artifact_get_bundle, got %d bytes", len(rawBundle))
+	}
+
+	srcResp := callTool("artifact_set_sources", map[string]any{
+		"id": "q3-dash",
+		"sources": []map[string]any{
+			{"name": "Q3 Pricing Model", "artifact_id": "q3-model"},
+		},
+		"calculations": []map[string]any{
+			{
+				"name": "Quarterly cost by item",
+				"preview_rows": [][]any{
+					{"Cloud Infrastructure", 28500, "35.3%"},
+					{"Model Inference", 18600, "23.0%"},
+				},
+			},
+		},
+	})
+	rawSrc, _ := json.Marshal(srcResp)
+	if len(rawSrc) > 15_000 {
+		t.Fatalf("artifact_set_sources should stay compact (<15KB), got %d bytes", len(rawSrc))
+	}
+	a, err := st.Get("q3-dash")
+	if err != nil {
+		t.Fatalf("st.Get: %v", err)
+	}
+	if len(a.Sources) != 1 || a.Sources[0].Group != "file" || a.Sources[0].UpdatedAt.IsZero() {
+		t.Fatalf("expected normalized source metadata, got %+v", a.Sources)
+	}
+	if len(a.Calculations) != 1 || a.Calculations[0].Rows != 2 || a.Calculations[0].PreviewRows[0][1] != "28500" {
+		t.Fatalf("expected rows=2 and preserved numeric cell '28500', got %+v", a.Calculations)
+	}
+}

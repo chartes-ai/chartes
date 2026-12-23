@@ -465,33 +465,199 @@ func (s *Server) artifactViewPayload(a *store.Artifact, v store.Version) map[str
 		})
 	}
 	hasBackend := v.Files != nil && (strings.TrimSpace(v.Files["server.mjs"]) != "" || strings.TrimSpace(v.Files["api/server.mjs"]) != "")
+	spaceName, spaceID, spaceVis := s.spaceMetaForFolder(a.Folder)
 	return map[string]any{
-		"id":              a.ID,
-		"title":           a.Title,
-		"type":            a.Type,
-		"description":     a.Description,
-		"properties":      a.Properties,
-		"sources":         a.Sources,
-		"calculations":    a.Calculations,
-		"refresh":         a.Refresh,
-		"current_version": a.CurrentVersion,
-		"version_number":  v.Number,
-		"author":          v.Author,
-		"summary":         v.Summary,
-		"certified_by":    v.CertifiedBy,
-		"certified_note":  v.CertifiedNote,
-		"certified_at":    v.CertifiedAt,
-		"versions":        vers,
-		"content":         v.Content,
-		"files":           v.Files,
-		"has_backend":     hasBackend,
-		"compiled_html":   v.CompiledHTML,
-		"build_log":       v.BuildLog,
-		"build_error":     v.BuildError,
-		"open_comments":   openComments,
-		"comments":        a.Comments,
-		"urls":            s.urlsFor(a),
+		"id":                a.ID,
+		"title":             a.Title,
+		"type":              a.Type,
+		"folder":            a.Folder,
+		"space":             spaceName,
+		"space_id":          spaceID,
+		"space_visibility":  spaceVis,
+		"description":       a.Description,
+		"properties":        a.Properties,
+		"sources":           a.Sources,
+		"calculations":      a.Calculations,
+		"refresh":           a.Refresh,
+		"current_version":   a.CurrentVersion,
+		"version_number":    v.Number,
+		"author":            v.Author,
+		"summary":           v.Summary,
+		"certified_by":      v.CertifiedBy,
+		"certified_note":    v.CertifiedNote,
+		"certified_at":      v.CertifiedAt,
+		"versions":          vers,
+		"content":           v.Content,
+		"files":             v.Files,
+		"has_backend":       hasBackend,
+		"has_compiled_html": v.CompiledHTML != "",
+		"compiled_bytes":    len(v.CompiledHTML),
+		"compiled_html":     v.CompiledHTML,
+		"build_log":         v.BuildLog,
+		"build_error":       v.BuildError,
+		"open_comments":     openComments,
+		"comments":          a.Comments,
+		"urls":              s.urlsFor(a),
 	}
+}
+
+// artifactViewPayloadSlim omits the multi-hundred-KB compiled_html bundle from
+// model-facing MCP tool responses so React builds never overflow client context
+// or result size limits. MCP App iframes lazily load compiled_html via the
+// app-only artifact_get_bundle tool.
+func (s *Server) artifactViewPayloadSlim(a *store.Artifact, v store.Version) map[string]any {
+	p := s.artifactViewPayload(a, v)
+	delete(p, "compiled_html")
+	return p
+}
+
+func (s *Server) spaceMetaForFolder(folder string) (name, id, vis string) {
+	if s.org == nil || strings.TrimSpace(folder) == "" {
+		return "", "", ""
+	}
+	if sp, ok := s.org.GetSpace(folder); ok {
+		return sp.Name, sp.ID, sp.Visibility
+	}
+	return "", "", ""
+}
+
+func (s *Server) resolveFolderAndSpace(spaceArg, folderArg string) (folder, spaceName, spaceID, spaceVis string) {
+	raw := strings.TrimSpace(spaceArg)
+	if raw == "" {
+		raw = strings.TrimSpace(folderArg)
+	}
+	if raw == "" {
+		return "", "", "", ""
+	}
+	if s.org != nil {
+		if sp, ok := s.org.GetSpace(raw); ok {
+			return sp.Name, sp.Name, sp.ID, sp.Visibility
+		}
+	}
+	return raw, "", "", ""
+}
+
+func formatLineageCell(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case float64:
+		if x == float64(int64(x)) {
+			return strconv.FormatInt(int64(x), 10)
+		}
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case bool:
+		return strconv.FormatBool(x)
+	default:
+		return fmt.Sprint(x)
+	}
+}
+
+func parseLineageArgs(args map[string]any) ([]store.DataSource, []store.Calculation) {
+	now := time.Now().UTC()
+	var sources []store.DataSource
+	if rawSrcs, ok := args["sources"].([]any); ok {
+		sources = make([]store.DataSource, 0, len(rawSrcs))
+		for i, item := range rawSrcs {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			getS := func(k string) string { v, _ := m[k].(string); return strings.TrimSpace(v) }
+			ds := store.DataSource{
+				ID:         getS("id"),
+				Group:      getS("group"),
+				Provider:   getS("provider"),
+				Name:       getS("name"),
+				Scope:      getS("scope"),
+				ArtifactID: getS("artifact_id"),
+				UpdatedAt:  now,
+			}
+			if u := getS("updated_at"); u != "" {
+				if ts, err := time.Parse(time.RFC3339, u); err == nil {
+					ds.UpdatedAt = ts
+				}
+			}
+			if ds.ID == "" {
+				ds.ID = fmt.Sprintf("src-%d", i+1)
+			}
+			if ds.Group == "" {
+				if ds.ArtifactID != "" {
+					ds.Group = "file"
+				} else {
+					ds.Group = "connector"
+				}
+			}
+			if ds.Provider == "" && ds.ArtifactID != "" {
+				ds.Provider = "Chartes"
+			}
+			if ds.Name == "" {
+				ds.Name = ds.ArtifactID
+			}
+			sources = append(sources, ds)
+		}
+	}
+
+	var calcs []store.Calculation
+	if rawCalcs, ok := args["calculations"].([]any); ok {
+		calcs = make([]store.Calculation, 0, len(rawCalcs))
+		for i, item := range rawCalcs {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			getS := func(k string) string { v, _ := m[k].(string); return strings.TrimSpace(v) }
+			getN := func(k string) int {
+				switch n := m[k].(type) {
+				case float64:
+					return int(n)
+				case int:
+					return n
+				case string:
+					v, _ := strconv.Atoi(strings.TrimSpace(n))
+					return v
+				}
+				return 0
+			}
+			var preview [][]string
+			if pr, ok := m["preview_rows"].([]any); ok {
+				for _, rowAny := range pr {
+					if rowArr, ok := rowAny.([]any); ok {
+						row := make([]string, 0, len(rowArr))
+						for _, cell := range rowArr {
+							row = append(row, formatLineageCell(cell))
+						}
+						preview = append(preview, row)
+					}
+				}
+			}
+			rows := getN("rows")
+			if rows <= 0 {
+				rows = getN("row_count")
+			}
+			if rows <= 0 && len(preview) > 0 {
+				rows = len(preview)
+			}
+			c := store.Calculation{
+				ID:          getS("id"),
+				Name:        getS("name"),
+				Rows:        rows,
+				Summary:     getS("summary"),
+				PreviewRows: preview,
+			}
+			if c.ID == "" {
+				c.ID = fmt.Sprintf("calc-%d", i+1)
+			}
+			calcs = append(calcs, c)
+		}
+	}
+	return sources, calcs
 }
 
 func mcpUIMeta() map[string]any {
@@ -593,7 +759,8 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 	switch name {
 	case "artifact_create":
 		caller := callerFromCtx(ctx)
-		if !s.canWriteFolder(caller, str("folder")) {
+		folder, spaceName, spaceID, spaceVis := s.resolveFolderAndSpace(str("space"), str("folder"))
+		if !s.canWriteFolder(caller, folder) {
 			return errRes("forbidden: editor role required to create in this space")
 		}
 		var tags []string
@@ -615,7 +782,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 			ID:          str("id"),
 			Title:       str("title"),
 			Type:        store.ArtifactType(str("type")),
-			Folder:      str("folder"),
+			Folder:      folder,
 			Content:     fmt.Sprint(args["content"]),
 			Files:       filesMap,
 			Description: str("description"),
@@ -636,9 +803,25 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		a = s.maybeCompileReact(ctx, a)
 		_, v, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
 		urls := s.urlsFor(a)
+		summary := map[string]any{
+			"ok":             true,
+			"id":             a.ID,
+			"version":        a.CurrentVersion,
+			"type":           a.Type,
+			"folder":         a.Folder,
+			"compiled":       v.CompiledHTML != "",
+			"compiled_bytes": len(v.CompiledHTML),
+			"build_error":    v.BuildError,
+			"urls":           urls,
+		}
+		if spaceID != "" {
+			summary["space"] = spaceName
+			summary["space_id"] = spaceID
+			summary["space_visibility"] = spaceVis
+		}
 		return okJSON(
-			map[string]any{"ok": true, "id": a.ID, "version": a.CurrentVersion, "type": a.Type, "compiled": v.CompiledHTML != "", "build_error": v.BuildError, "urls": urls},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, v)},
+			summary,
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, v)},
 		)
 
 	case "artifact_update", "artifact_save_edit":
@@ -658,13 +841,21 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 				filesMap[fk] = fmt.Sprint(fv)
 			}
 		}
-		a, err := s.store.Update(id, store.UpdateInput{
+		updIn := store.UpdateInput{
 			Title:   str("title"),
 			Content: fmt.Sprint(args["content"]),
 			Files:   filesMap,
 			Author:  author,
 			Summary: str("summary"),
-		})
+		}
+		if str("space") != "" || str("folder") != "" {
+			nf, _, _, _ := s.resolveFolderAndSpace(str("space"), str("folder"))
+			if !s.canWriteFolder(caller, nf) {
+				return errRes("forbidden: editor role required to move into this space")
+			}
+			updIn.Folder = &nf
+		}
+		a, err := s.store.Update(id, updIn)
 		if err != nil {
 			return errRes("update error: " + err.Error())
 		}
@@ -678,9 +869,25 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		a = s.maybeCompileReact(ctx, a)
 		s.notifySourceUpdated(a.ID, a.Title)
 		_, v, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
+		spaceName, spaceID, spaceVis := s.spaceMetaForFolder(a.Folder)
+		summary := map[string]any{
+			"ok":             true,
+			"id":             a.ID,
+			"version":        a.CurrentVersion,
+			"folder":         a.Folder,
+			"compiled":       v.CompiledHTML != "",
+			"compiled_bytes": len(v.CompiledHTML),
+			"build_error":    v.BuildError,
+			"urls":           s.urlsFor(a),
+		}
+		if spaceID != "" {
+			summary["space"] = spaceName
+			summary["space_id"] = spaceID
+			summary["space_visibility"] = spaceVis
+		}
 		return okJSON(
-			map[string]any{"ok": true, "id": a.ID, "version": a.CurrentVersion, "compiled": v.CompiledHTML != "", "build_error": v.BuildError, "urls": s.urlsFor(a)},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, v)},
+			summary,
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, v)},
 		)
 
 	case "artifact_get":
@@ -697,17 +904,38 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 				openComments = append(openComments, c)
 			}
 		}
+		spaceName, spaceID, spaceVis := s.spaceMetaForFolder(a.Folder)
+		summary := map[string]any{
+			"id":              a.ID,
+			"title":           a.Title,
+			"type":            a.Type,
+			"folder":          a.Folder,
+			"current_version": a.CurrentVersion,
+			"version":         map[string]any{"number": v.Number, "author": v.Author, "summary": v.Summary, "content": v.Content, "created_at": v.CreatedAt},
+			"open_comments":   openComments,
+			"urls":            s.urlsFor(a),
+		}
+		if spaceID != "" {
+			summary["space"] = spaceName
+			summary["space_id"] = spaceID
+			summary["space_visibility"] = spaceVis
+		}
 		return okJSON(
-			map[string]any{
-				"id":              a.ID,
-				"title":           a.Title,
-				"type":            a.Type,
-				"current_version": a.CurrentVersion,
-				"version":         map[string]any{"number": v.Number, "author": v.Author, "summary": v.Summary, "content": v.Content, "created_at": v.CreatedAt},
-				"open_comments":   openComments,
-				"urls":            s.urlsFor(a),
-			},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, v)},
+			summary,
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, v)},
+		)
+
+	case "artifact_get_bundle":
+		a, v, err := s.store.GetVersion(str("id"), num("version"))
+		if err != nil {
+			return errRes("bundle error: " + err.Error())
+		}
+		if !s.org.CanAccessFolder(callerFromCtx(ctx), a.Folder) {
+			return errRes("forbidden: you do not have access to this space")
+		}
+		return okJSON(
+			map[string]any{"ok": true, "id": a.ID, "version": v.Number, "compiled_bytes": len(v.CompiledHTML)},
+			map[string]any{"ok": true, "id": a.ID, "version": v.Number, "compiled_html": v.CompiledHTML},
 		)
 
 	case "artifact_list":
@@ -790,7 +1018,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 				return errRes("comment add error: " + err.Error())
 			}
 			a, v, _ := s.store.GetVersion(id, 0)
-			res := map[string]any{"ok": true, "comment": c, "artifact": s.artifactViewPayload(a, v)}
+			res := map[string]any{"ok": true, "comment": c, "artifact": s.artifactViewPayloadSlim(a, v)}
 			return okJSON(res, res)
 		case "reply":
 			author := str("author")
@@ -802,7 +1030,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 				return errRes("comment reply error: " + err.Error())
 			}
 			a, v, _ := s.store.GetVersion(id, 0)
-			res := map[string]any{"ok": true, "comment": c, "artifact": s.artifactViewPayload(a, v)}
+			res := map[string]any{"ok": true, "comment": c, "artifact": s.artifactViewPayloadSlim(a, v)}
 			return okJSON(res, res)
 		case "resolve", "reopen":
 			c, err := s.store.ResolveComment(id, str("comment_id"), act == "resolve")
@@ -810,14 +1038,14 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 				return errRes("comment resolve error: " + err.Error())
 			}
 			a, v, _ := s.store.GetVersion(id, 0)
-			res := map[string]any{"ok": true, "comment": c, "artifact": s.artifactViewPayload(a, v)}
+			res := map[string]any{"ok": true, "comment": c, "artifact": s.artifactViewPayloadSlim(a, v)}
 			return okJSON(res, res)
 		case "delete":
 			if err := s.store.DeleteComment(id, str("comment_id")); err != nil {
 				return errRes("comment delete error: " + err.Error())
 			}
 			a, v, _ := s.store.GetVersion(id, 0)
-			res := map[string]any{"ok": true, "deleted": str("comment_id"), "artifact": s.artifactViewPayload(a, v)}
+			res := map[string]any{"ok": true, "deleted": str("comment_id"), "artifact": s.artifactViewPayloadSlim(a, v)}
 			return okJSON(res, res)
 		case "clear_resolved":
 			n, err := s.store.ClearResolvedComments(id)
@@ -825,7 +1053,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 				return errRes("clear resolved error: " + err.Error())
 			}
 			a, v, _ := s.store.GetVersion(id, 0)
-			res := map[string]any{"ok": true, "cleared": n, "artifact": s.artifactViewPayload(a, v)}
+			res := map[string]any{"ok": true, "cleared": n, "artifact": s.artifactViewPayloadSlim(a, v)}
 			return okJSON(res, res)
 		default:
 			return errRes("unknown action " + act)
@@ -847,7 +1075,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		_, v, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
 		return okJSON(
 			map[string]any{"ok": true, "id": a.ID, "version": a.CurrentVersion, "urls": s.urlsFor(a)},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, v)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, v)},
 		)
 
 	case "artifact_search":
@@ -901,7 +1129,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 					"export_url": fmt.Sprintf("%s/export/%s.%s?v=%d", s.publicURL, a.ID, format, v.Number),
 					"live_url":   fmt.Sprintf("%s/a/%s", s.publicURL, a.ID),
 				},
-				map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, v)},
+				map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, v)},
 			)
 		}
 		data, ct, fname, err := s.compileExport(ctx, a, v, format)
@@ -1099,25 +1327,20 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		_, ver, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
 		return okJSON(
 			map[string]any{"ok": true, "id": a.ID, "properties": a.Properties},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, ver)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, ver)},
 		)
 
 	case "artifact_set_sources":
 		id := str("id")
-		raw, _ := json.Marshal(args)
-		var body struct {
-			Sources      []store.DataSource  `json:"sources"`
-			Calculations []store.Calculation `json:"calculations"`
-		}
-		_ = json.Unmarshal(raw, &body)
-		a, err := s.store.SetLineage(id, body.Sources, body.Calculations)
+		sources, calcs := parseLineageArgs(args)
+		a, err := s.store.SetLineage(id, sources, calcs)
 		if err != nil {
 			return errRes("sources error: " + err.Error())
 		}
 		_, ver, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
 		return okJSON(
 			map[string]any{"ok": true, "id": a.ID, "sources": a.Sources, "calculations": a.Calculations},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, ver)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, ver)},
 		)
 
 	case "artifact_certify":
@@ -1133,7 +1356,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		_, ver, _ := s.store.GetVersion(a.ID, verNum)
 		return okJSON(
 			map[string]any{"ok": true, "id": a.ID, "version": ver.Number, "certified_by": ver.CertifiedBy, "certified_at": ver.CertifiedAt},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, ver)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, ver)},
 		)
 
 	case "artifact_transform":
@@ -1166,7 +1389,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		_, cv, _ := s.store.GetVersion(created.ID, created.CurrentVersion)
 		return okJSON(
 			map[string]any{"ok": true, "id": created.ID, "version": created.CurrentVersion, "urls": s.urlsFor(created)},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(created, cv)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(created, cv)},
 		)
 
 	case "artifact_set_refresh":
@@ -1182,7 +1405,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		_, ver, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
 		return okJSON(
 			map[string]any{"ok": true, "id": a.ID, "refresh": a.Refresh},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, ver)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, ver)},
 		)
 
 	case "artifact_refresh":
@@ -1193,7 +1416,7 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		_, ver, _ := s.store.GetVersion(a.ID, a.CurrentVersion)
 		return okJSON(
 			map[string]any{"ok": true, "id": a.ID, "version": a.CurrentVersion, "refresh": a.Refresh},
-			map[string]any{"ok": true, "artifact": s.artifactViewPayload(a, ver)},
+			map[string]any{"ok": true, "artifact": s.artifactViewPayloadSlim(a, ver)},
 		)
 
 	case "connector_list":

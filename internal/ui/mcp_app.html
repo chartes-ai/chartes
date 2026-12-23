@@ -1106,25 +1106,34 @@
   }
   function colToIdx(col) { let n = 0; for (let i = 0; i < col.length; i++) n = n * 26 + (col.charCodeAt(i) - 64); return n - 1; }
   function idxToCol(idx) { let s = ''; idx++; while (idx > 0) { const m = (idx - 1) % 26; s = String.fromCharCode(65 + m) + s; idx = Math.floor((idx - 1) / 26); } return s; }
-  function evalSheet(sheet) {
-    const grid = (sheet.rows || []).map(r => r.slice()), cache = {};
-    const getVal = (c, r, depth) => {
+  function evalSheet(sheet, wb) {
+    const cache = {};
+    const findSheet = (name) => {
+      if (!wb || !Array.isArray(wb.sheets)) return null;
+      const want = String(name || '').trim().toLowerCase();
+      return wb.sheets.find(s => String(s.name || '').trim().toLowerCase() === want) || null;
+    };
+    const getValFrom = (targetSh, c, r, depth) => {
+      const grid = (targetSh && targetSh.rows) || [];
       if (depth > 20 || r < 0 || r >= grid.length || c < 0 || c >= grid[r].length) return 0;
-      const key = c + ':' + r; if (key in cache) return cache[key];
+      const key = (targetSh.name || '') + ':' + c + ':' + r;
+      if (key in cache) return cache[key];
       const raw = grid[r][c]; if (typeof raw === 'number') return (cache[key] = raw);
       const s = String(raw == null ? '' : raw).trim();
       if (!s.startsWith('=')) { const n = Number(s.replace(/[$,%\s]/g, '')); return (cache[key] = (!isNaN(n) && s !== '' ? (s.endsWith('%') ? n / 100 : n) : s)); }
-      const expr = s.slice(1).trim();
-      const rangeVals = (a, b) => {
+      const expr = s.slice(1).trim().replace(/\$/g, '');
+      const rangeVals = (tSh, a, b) => {
+        if (!tSh) return [];
         const m1 = /^([A-Z]+)(\d+)$/i.exec(a), m2 = /^([A-Z]+)(\d+)$/i.exec(b);
         if (!m1 || !m2) return [];
         const c1 = colToIdx(m1[1].toUpperCase()), r1 = parseInt(m1[2], 10) - 2, c2 = colToIdx(m2[1].toUpperCase()), r2 = parseInt(m2[2], 10) - 2, vals = [];
-        for (let rr = Math.min(r1, r2); rr <= Math.max(r1, r2); rr++) for (let cc = Math.min(c1, c2); cc <= Math.max(c1, c2); cc++) { const v = getVal(cc, rr, depth + 1); if (typeof v === 'number' && !isNaN(v)) vals.push(v); }
+        for (let rr = Math.min(r1, r2); rr <= Math.max(r1, r2); rr++) for (let cc = Math.min(c1, c2); cc <= Math.max(c1, c2); cc++) { const v = getValFrom(tSh, cc, rr, depth + 1); if (typeof v === 'number' && Number.isFinite(v)) vals.push(v); }
         return vals;
       };
       try {
-        let js = expr.replace(/\b(SUM|AVERAGE|AVG|MIN|MAX|COUNT)\(([A-Z]+\d+):([A-Z]+\d+)\)/gi, (_, fn, a, b) => {
-          const vs = rangeVals(a, b), f = fn.toUpperCase();
+        let js = expr.replace(/\b(SUM|AVERAGE|AVG|MIN|MAX|COUNT)\((?:(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ .-]*))!)?([A-Z]+\d+):([A-Z]+\d+)\)/gi, (_, fn, qSh, uSh, a, b) => {
+          const tSh = (qSh || uSh) ? findSheet(qSh || uSh) : targetSh;
+          const vs = rangeVals(tSh, a, b), f = fn.toUpperCase();
           if (f === 'SUM') return String(vs.reduce((x, y) => x + y, 0));
           if (f === 'AVERAGE' || f === 'AVG') return String(vs.length ? vs.reduce((x, y) => x + y, 0) / vs.length : 0);
           if (f === 'MIN') return String(vs.length ? Math.min(...vs) : 0);
@@ -1132,12 +1141,19 @@
           if (f === 'COUNT') return String(vs.length);
           return '0';
         });
-        js = js.replace(/\b([A-Z]+)(\d+)\b/g, (_, col, row) => { const v = getVal(colToIdx(col), parseInt(row, 10) - 2, depth + 1); return typeof v === 'number' ? String(v) : '0'; });
-        if (/^[0-9+\-*/().\s]+$/.test(js)) { const val = Function('"use strict"; return (' + js + ')')(); return (cache[key] = Number.isFinite(val) ? val : '#ERR'); }
+        js = js.replace(/(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))!([A-Z]+)(\d+)\b/gi, (_, qSh, uSh, col, row) => {
+          const tSh = findSheet(qSh || uSh);
+          if (!tSh) return '0';
+          const v = getValFrom(tSh, colToIdx(col.toUpperCase()), parseInt(row, 10) - 2, depth + 1);
+          return typeof v === 'number' && Number.isFinite(v) ? String(v) : '0';
+        });
+        js = js.replace(/\b([A-Z]+)(\d+)\b/g, (_, col, row) => { const v = getValFrom(targetSh, colToIdx(col.toUpperCase()), parseInt(row, 10) - 2, depth + 1); return typeof v === 'number' && Number.isFinite(v) ? String(v) : '0'; });
+        if (/^[0-9eE+\-*/().\s]+$/.test(js)) { const val = Function('"use strict"; return (' + js + ')')(); return (cache[key] = Number.isFinite(val) ? val : '#ERR'); }
       } catch {}
       return (cache[key] = '#ERR');
     };
-    return grid.map((row, ri) => row.map((raw, ci) => ({ raw, val: getVal(ci, ri, 0), isFormula: typeof raw === 'string' && raw.trim().startsWith('=') })));
+    const grid = (sheet.rows || []).map(r => r.slice());
+    return grid.map((row, ri) => row.map((raw, ci) => ({ raw, val: getValFrom(sheet, ci, ri, 0), isFormula: typeof raw === 'string' && raw.trim().startsWith('=') })));
   }
   function fmtCell(raw, val) {
     if (typeof val === 'number') {
@@ -1150,7 +1166,7 @@
     const data = state.dirtySheet || parseSheetData(art.content);
     state.dirtySheet = data;
     const sh = data.sheets[state.sheetIdx] || data.sheets[0];
-    const evaled = evalSheet(sh), cols = sh.columns || [], sel = state.selCell || { r: 0, c: 0 };
+    const evaled = evalSheet(sh, data), cols = sh.columns || [], sel = state.selCell || { r: 0, c: 0 };
     const selRaw = (sh.rows[sel.r] && sh.rows[sel.r][sel.c] != null) ? sh.rows[sel.r][sel.c] : '';
     const stage = document.getElementById('stage');
     stage.innerHTML = `<div class="sheet-wrap">
@@ -1482,6 +1498,22 @@
         ifr.srcdoc = docStr;
         ifr.onload = () => syncIframeState();
         stage.appendChild(ifr);
+      } else if (art.has_compiled_html && art.id && !art._bundleFetching) {
+        art._bundleFetching = true;
+        stage.innerHTML = '<div class="empty">Loading interactive view…</div>';
+        rpcRequest('tools/call', { name: 'artifact_get_bundle', arguments: { id: art.id, version: art.version_number || art.current_version } })
+          .then(res => {
+            const sc = res && (res.structuredContent || (res.content && res.content[0] && safeJSON(res.content[0].text)));
+            if (sc && sc.compiled_html && state.artifact && state.artifact.id === art.id) {
+              state.artifact.compiled_html = sc.compiled_html;
+              render();
+            }
+          })
+          .catch(() => {
+            if (state.artifact && state.artifact.id === art.id) {
+              stage.innerHTML = `<div class="empty">Could not load inline bundle. <a href="${esc(art.urls?.live || '#')}" target="_blank" rel="noopener">Open in browser</a></div>`;
+            }
+          });
       } else {
         stage.innerHTML = '<div class="empty">Preparing interactive view…</div>';
       }

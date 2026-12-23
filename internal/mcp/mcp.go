@@ -90,7 +90,8 @@ func ToolDefs() []map[string]any {
 				"properties": map[string]any{
 					"id":          map[string]any{"type": "string", "description": "Optional URL slug (auto-generated from title if omitted)"},
 					"title":       map[string]any{"type": "string", "description": "Human title shown in the artifact header"},
-					"folder":      map[string]any{"type": "string", "description": "Optional folder or project name (e.g. 'Finance', 'Client Proposals')"},
+					"space":       map[string]any{"type": "string", "description": "Optional Space ID or name (e.g. 'Finance', 'Engineering'). Automatically resolves to the matching Space and sets folder scope."},
+					"folder":      map[string]any{"type": "string", "description": "Optional folder or Space name (e.g. 'Finance', 'Client Proposals')"},
 					"type":         map[string]any{"type": "string", "enum": []string{"react", "html", "svg", "mermaid", "doc", "sheet", "slides", "whiteboard", "3d"}, "description": "Artifact renderer type"},
 					"diagram_kind": map[string]any{"type": "string", "enum": []string{"business", "ops", "technical", "data", "journey"}, "description": "Required for type='mermaid' — deterministically selects diagram domain palette, curve geometry, and visual hierarchy: 'business' (org/GTM/strategy/value chain), 'ops' (SOP swimlanes/approvals/runbooks), 'technical' (system architecture/sequence/network), 'data' (ER schema/ETL lineage), 'journey' (customer/state lifecycle)."},
 					"content":     map[string]any{"type": "string", "description": "Main source content: App.tsx for react, HTML for html, SVG for svg, Mermaid syntax for mermaid, Markdown for doc, JSON {sheets:[{name,columns,rows}]} for sheet, structured JSON {theme,slides:[...]} for slides, JSON {title,zones,nodes,edges,strokes} for whiteboard, or declarative Three.js JSON {title,lighting:'studio'|'sunset'|'blueprint',camera:[x,y,z],objects:[{name,shape:'box'|'sphere'|'cylinder'|'cone'|'torus'|'plane',size:[...],pos:[x,y,z],rot:[x,y,z],color:'#hex',metalness,roughness,opacity,emissive,anim:'spin'|'float'|'pulse'}]} for 3d"},
@@ -114,6 +115,8 @@ func ToolDefs() []map[string]any {
 					"content": map[string]any{"type": "string", "description": "Full updated main content for the new version"},
 					"files":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Optional updated multi-file map (components, package.json, server.mjs)"},
 					"title":   map[string]any{"type": "string"},
+					"space":   map[string]any{"type": "string", "description": "Optional Space ID or name to move the artifact into"},
+					"folder":  map[string]any{"type": "string", "description": "Optional folder/Space name override"},
 					"author":  map[string]any{"type": "string"},
 					"summary": map[string]any{"type": "string", "description": "What changed in this version"},
 				},
@@ -222,7 +225,20 @@ func ToolDefs() []map[string]any {
 			},
 		},
 		// App-only tools (visibility: ["app"]) callable from the MCP App iframe for
-		// persistent window.storage and inline co-editing without cluttering model tool lists.
+		// persistent window.storage, lazy bundle loading, and inline co-editing without cluttering model tool lists.
+		{
+			"name":        "artifact_get_bundle",
+			"description": "Fetch compiled standalone HTML bundle for rendering an interactive React app inside the MCP App iframe.",
+			"_meta":       uiToolMeta("app"),
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":      map[string]any{"type": "string"},
+					"version": map[string]any{"type": "integer"},
+				},
+				"required": []string{"id"},
+			},
+		},
 		{
 			"name":        "artifact_storage_get",
 			"description": "Read a persistent window.storage key for an artifact.",

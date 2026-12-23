@@ -2305,30 +2305,49 @@ function sheetToGrid(sh){
   const maxC=Math.max(5,...out.map(r=>r.length)); while(out.length<14)out.push([]);
   return out.map(r=>{while(r.length<maxC)r.push('');return r;});
 }
-function evalCell(grid,r,c,depth=0){
-  if(depth>12)return'#CYCLE';
+function sheetGridByName(wb, name){
+  if(!wb || !Array.isArray(wb.sheets)) return null;
+  const want = String(name || '').trim().toLowerCase();
+  const found = wb.sheets.find(s => String(s.name || '').trim().toLowerCase() === want);
+  return found ? sheetToGrid(found) : null;
+}
+function evalCell(grid,r,c,depth=0,wb=SHEET_WB){
+  if(depth>16)return'#CYCLE';
   const raw=(grid[r]&&grid[r][c]!=null)?grid[r][c]:''; if(typeof raw==='number')return raw;
   const s=String(raw).trim(); if(!s.startsWith('='))return(s!==''&&!isNaN(Number(s)))?Number(s):s;
   try{
     let expr=s.slice(1).trim().replace(/\$/g,'');
-    const rangeVals=(a1,b1)=>{
+    const rangeVals=(targetGrid,a1,b1)=>{
+      if(!targetGrid)return[];
       const m1=/^([A-Z]+)(\d+)$/i.exec(a1),m2=/^([A-Z]+)(\d+)$/i.exec(b1); if(!m1||!m2)return[];
       const c1=colToIdx(m1[1].toUpperCase()),r1=parseInt(m1[2],10)-1,c2=colToIdx(m2[1].toUpperCase()),r2=parseInt(m2[2],10)-1,vs=[];
-      for(let rr=Math.min(r1,r2);rr<=Math.max(r1,r2);rr++)for(let cc=Math.min(c1,c2);cc<=Math.max(c1,c2);cc++){const v=evalCell(grid,rr,cc,depth+1);if(typeof v==='number'&&!isNaN(v))vs.push(v);}
+      for(let rr=Math.min(r1,r2);rr<=Math.max(r1,r2);rr++)for(let cc=Math.min(c1,c2);cc<=Math.max(c1,c2);cc++){const v=evalCell(targetGrid,rr,cc,depth+1,wb);if(typeof v==='number'&&isFinite(v))vs.push(v);}
       return vs;
     };
-    expr=expr.replace(/\b(SUM|AVERAGE|AVG|MIN|MAX|COUNT)\(([A-Z]+\d+):([A-Z]+\d+)\)/gi,(_,fn,a,b)=>{
-      const vs=rangeVals(a,b),f=fn.toUpperCase(); if(f==='COUNT')return String(vs.length); if(!vs.length)return'0';
+    expr=expr.replace(/\b(SUM|AVERAGE|AVG|MIN|MAX|COUNT)\((?:(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ .-]*))!)?([A-Z]+\d+):([A-Z]+\d+)\)/gi,(_,fn,qSh,uSh,a,b)=>{
+      const shName=qSh||uSh;
+      const tg=shName?sheetGridByName(wb,shName):grid;
+      const vs=rangeVals(tg,a,b),f=fn.toUpperCase(); if(f==='COUNT')return String(vs.length); if(!vs.length)return'0';
       if(f==='SUM')return String(vs.reduce((x,y)=>x+y,0)); if(f==='AVERAGE'||f==='AVG')return String(vs.reduce((x,y)=>x+y,0)/vs.length);
       if(f==='MIN')return String(Math.min(...vs)); if(f==='MAX')return String(Math.max(...vs)); return'0';
     });
-    expr=expr.replace(/\b([A-Z]+)(\d+)\b/g,(_,col,rowStr)=>{const v=evalCell(grid,parseInt(rowStr,10)-1,colToIdx(col),depth+1);return typeof v==='number'?String(v):'0';});
+    // Cross-sheet cell references: Assumptions!B4 or 'My Sheet'!C2
+    expr=expr.replace(/(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))!([A-Z]+)(\d+)\b/gi,(_,qSh,uSh,col,rowStr)=>{
+      const tg=sheetGridByName(wb,qSh||uSh);
+      if(!tg)return'0';
+      const v=evalCell(tg,parseInt(rowStr,10)-1,colToIdx(col.toUpperCase()),depth+1,wb);
+      return typeof v==='number'&&isFinite(v)?String(v):'0';
+    });
+    // Same-sheet cell references
+    expr=expr.replace(/\b([A-Z]+)(\d+)\b/g,(_,col,rowStr)=>{const v=evalCell(grid,parseInt(rowStr,10)-1,colToIdx(col.toUpperCase()),depth+1,wb);return typeof v==='number'&&isFinite(v)?String(v):'0';});
     if(!/^[0-9eE+\-*/().,\s<>!=?:]+$/.test(expr))return'#ERR';
-    const val=Function('"use strict";return('+expr+');')(); return typeof val==='number'&&isFinite(val)?Math.round(val*10000)/10000:val;
+    const val=Function('"use strict";return('+expr+');')();
+    if(typeof val==='number'){ return isFinite(val)?Math.round(val*10000)/10000:'#ERR'; }
+    return val;
   }catch(_){return'#ERR';}
 }
 function fmtCell(val,hdr){
-  if(typeof val!=='number')return String(val);
+  if(typeof val!=='number'||!isFinite(val))return String(val??'');
   const h=String(hdr||'').toLowerCase();
   if(/margin|rate|share|pct|%/.test(h))return(val<=1&&val>=-1?(val*100).toFixed(1):val.toFixed(1))+'%';
   if(/cost|price|total|revenue|spend|budget|salary|variance|actual|plan|usd|\$/.test(h))return(val<0?'-':'')+'$'+Math.abs(val).toLocaleString(undefined,{maximumFractionDigits:2});
@@ -5693,7 +5712,7 @@ function renderMiniThumb(it){
           for (let c = 0; c < maxCols; c++) {
             const rawC = grid[r][c];
             const isF = typeof rawC === 'string' && rawC.trim().startsWith('=');
-            const val = evalCell(grid, r, c);
+            const val = evalCell(grid, r, c, 0, wb);
             const disp = r === 0 ? String(val) : fmtCell(val, hdrs[c]);
             const cls = [typeof val === 'number' && r > 0 ? 'num' : '', isF ? 'form' : ''].filter(Boolean).join(' ');
             body += `<td class="${cls}">${esc(disp)}</td>`;
