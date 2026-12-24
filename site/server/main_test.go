@@ -357,6 +357,38 @@ func TestWaitlistOptInDoubleOptInConfirmAndUnsubscribe(t *testing.T) {
 		t.Fatalf("expected unsubscribed entry, got %+v", e)
 	}
 
+	// The old confirmation link must not put an unsubscribed address back on the list.
+	sentBefore := len(fm.sent)
+	*now = now.Add(time.Minute)
+	rReq := httptest.NewRequest(http.MethodGet, "https://chartes.ai/api/waitlist/confirm?token="+url.QueryEscape(tok), nil)
+	rReq.Host = "chartes.ai"
+	rRec := httptest.NewRecorder()
+	srv.ServeHTTP(rRec, rReq)
+	if rRec.Code != http.StatusOK || !strings.Contains(rRec.Body.String(), "unsubscribed") {
+		t.Fatalf("expected an unsubscribed notice for a replayed confirm link, got %d: %s", rRec.Code, rRec.Body.String())
+	}
+	if e := store.List()[0]; e.Status != "unsubscribed" || e.OptIn {
+		t.Fatalf("replayed confirm link revived an unsubscribed entry: %+v", e)
+	}
+	if len(fm.sent) != sentBefore {
+		t.Fatalf("replayed confirm link sent mail: %+v", fm.sent[sentBefore:])
+	}
+
+	// Signing up again is the way back: the entry returns to pending and can be confirmed.
+	again := postWaitlist(srv, `{"email":"dana@example.com","opt_in":true}`, "https://chartes.ai", "chartes.ai", "203.0.113.82")
+	if again.Code != http.StatusOK || store.List()[0].Status != "pending" {
+		t.Fatalf("expected re-signup to return to pending, got %d %+v", again.Code, store.List()[0])
+	}
+	srv.ServeHTTP(httptest.NewRecorder(), rReq)
+	if e := store.List()[0]; e.Status != "confirmed" {
+		t.Fatalf("expected confirm after re-signup, got %+v", e)
+	}
+	sentAfterConfirm := len(fm.sent)
+	srv.ServeHTTP(httptest.NewRecorder(), rReq)
+	if len(fm.sent) != sentAfterConfirm {
+		t.Fatalf("a repeated confirm notified the owner again")
+	}
+
 	// Tampered token rejected with 400
 	badReq := httptest.NewRequest(http.MethodGet, "https://chartes.ai/api/waitlist/confirm?token=tampered.sig", nil)
 	badReq.Host = "chartes.ai"

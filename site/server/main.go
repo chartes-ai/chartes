@@ -173,16 +173,22 @@ func (w *WaitlistStore) Add(email string, optIn bool, now time.Time) (added bool
 	return true, entry, nil
 }
 
-func (w *WaitlistStore) Confirm(email string, now time.Time) (waitlistEntry, bool, error) {
+// Confirm marks a pending signup as confirmed. changed reports whether this
+// call did that, so a replayed link can be told apart from the first click.
+func (w *WaitlistStore) Confirm(email string, now time.Time) (entry waitlistEntry, found, changed bool, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	prev, exists := w.entries[email]
 	if !exists {
-		return waitlistEntry{}, false, nil
+		return waitlistEntry{}, false, false, nil
 	}
-	if prev.Status == "confirmed" {
-		return prev, true, nil
+	// Only a pending signup can be confirmed. An unsubscribed address stays
+	// unsubscribed: confirmation links never expire, so an old one replayed by
+	// a mail scanner or a second click must not put the address back on the
+	// list. Rejoining takes a fresh signup, which sets the entry to pending.
+	if prev.Status != "pending" {
+		return prev, true, false, nil
 	}
 	updated := prev
 	updated.Status = "confirmed"
@@ -190,9 +196,9 @@ func (w *WaitlistStore) Confirm(email string, now time.Time) (waitlistEntry, boo
 	updated.ConfirmedAt = now.UTC().Format(time.RFC3339)
 	updated.UnsubscribedAt = ""
 	if err := w.appendLocked(updated); err != nil {
-		return waitlistEntry{}, false, err
+		return waitlistEntry{}, false, false, err
 	}
-	return updated, true, nil
+	return updated, true, true, nil
 }
 
 func (w *WaitlistStore) Unsubscribe(email string, now time.Time) (waitlistEntry, bool, error) {
@@ -664,7 +670,7 @@ func (s *SiteServer) handleWaitlistConfirm(w http.ResponseWriter, r *http.Reques
 		writeStatusHTML(w, http.StatusBadRequest, "Invalid confirmation link", "This confirmation link is invalid or malformed.")
 		return
 	}
-	entry, found, err := s.store.Confirm(email, s.nowFn())
+	entry, found, newlyConfirmed, err := s.store.Confirm(email, s.nowFn())
 	if err != nil {
 		log.Printf("waitlist confirm error: %v", err)
 		writeStatusHTML(w, http.StatusInternalServerError, "Something went wrong", "Could not update your confirmation status right now. Please try again.")
@@ -674,7 +680,12 @@ func (s *SiteServer) handleWaitlistConfirm(w http.ResponseWriter, r *http.Reques
 		writeStatusHTML(w, http.StatusNotFound, "Signup not found", "We could not find a matching waitlist signup for that link.")
 		return
 	}
-	if s.mailer != nil && s.mailer.Enabled() && s.notifyTo != "" {
+	if entry.Status == "unsubscribed" {
+		writeStatusHTML(w, http.StatusOK, "You are unsubscribed", "This address ("+entry.Email+") was unsubscribed, so this link no longer applies. To rejoin, sign up again at chartes.ai.")
+		return
+	}
+	// Notify the owner once, when the signup is first confirmed, not on every replay of the link.
+	if newlyConfirmed && s.mailer != nil && s.mailer.Enabled() && s.notifyTo != "" {
 		_ = s.mailer.Send(r.Context(), s.notifyTo, "Confirmed Chartes Cloud waitlist signup",
 			fmt.Sprintf("Confirmed signup: %s at %s\n", entry.Email, entry.ConfirmedAt),
 			fmt.Sprintf("<p>Confirmed Chartes Cloud waitlist signup: <b>%s</b> (%s).</p>", html.EscapeString(entry.Email), html.EscapeString(entry.ConfirmedAt)),
