@@ -18,7 +18,7 @@ import (
 	csync "chartes/internal/sync"
 )
 
-const Version = "0.1.3"
+const Version = "0.1.4"
 
 func main() {
 	if len(os.Args) < 2 {

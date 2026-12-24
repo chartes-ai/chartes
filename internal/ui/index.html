@@ -5279,7 +5279,7 @@ function openConnect(){
   const vscodeCfg = JSON.stringify({ name: 'chartes', type: 'http', url: u });
   const vscodeLink = `vscode:mcp/install?${encodeURIComponent(vscodeCfg)}`;
   const cliCmd = `claude mcp add --transport http chartes ${u}`;
-  const rawJson = JSON.stringify({ mcpServers: { chartes: { url: u } } }, null, 2);
+  const rawJson = JSON.stringify({ mcpServers: { chartes: { type: 'http', url: u } } }, null, 2);
   window._CONN_SNIPPETS = { url: u, cli: cliCmd, json: rawJson };
 
   document.getElementById('connbody').innerHTML = `

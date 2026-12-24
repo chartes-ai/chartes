@@ -18,7 +18,7 @@ spec:
       containerConcurrency: 80
       timeoutSeconds: 300
       containers:
-        - image: gcr.io/YOUR_GCP_PROJECT/chartes:0.1.3
+        - image: gcr.io/YOUR_GCP_PROJECT/chartes:0.1.4
           ports:
             - containerPort: 4200
           env:
