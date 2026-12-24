@@ -5275,11 +5275,11 @@ function openConnect(){
   const u = CFG.mcp_url || (location.origin + '/mcp');
   window._CONN_URL = u;
   const cursorCfg = btoa(JSON.stringify({ url: u }));
-  const cursorLink = `cursor://anysphere.cursor-deeplink/mcp/install?name=workspace&config=${encodeURIComponent(cursorCfg)}`;
-  const vscodeCfg = JSON.stringify({ name: 'workspace', type: 'http', url: u });
+  const cursorLink = `cursor://anysphere.cursor-deeplink/mcp/install?name=chartes&config=${encodeURIComponent(cursorCfg)}`;
+  const vscodeCfg = JSON.stringify({ name: 'chartes', type: 'http', url: u });
   const vscodeLink = `vscode:mcp/install?${encodeURIComponent(vscodeCfg)}`;
-  const cliCmd = `claude mcp add --transport http workspace ${u}`;
-  const rawJson = JSON.stringify({ mcpServers: { workspace: { url: u } } }, null, 2);
+  const cliCmd = `claude mcp add --transport http chartes ${u}`;
+  const rawJson = JSON.stringify({ mcpServers: { chartes: { url: u } } }, null, 2);
   window._CONN_SNIPPETS = { url: u, cli: cliCmd, json: rawJson };
 
   document.getElementById('connbody').innerHTML = `
