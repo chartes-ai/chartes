@@ -116,7 +116,7 @@ go build -o chartes ./cmd/chartes
 CHARTES_TOKEN=dev-secret ./chartes serve --listen 127.0.0.1:4200 --data ./data --demo
 ```
 
-> **Office exports in binary mode:** the standalone binary compiles `.xlsx` in full (formulas, cross-sheet references). Its `.docx` and `.pptx` output is a basic text-only fallback: no tables, charts, KPI layouts, or heading styles. For full Word and PowerPoint output, run the Docker image, which bundles the Node studio runtime.
+> **Office exports in binary mode:** the standalone binary builds `.xlsx`, `.docx` and `.pptx` natively in Go: live formulas, real tables, heading styles, themed slide layouts and editable charts. The Docker image builds `.docx` and `.pptx` with its bundled Node runtime.
 
 ---
 

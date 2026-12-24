@@ -74,7 +74,7 @@ func TestOrgContextBrandKitScopedACLsGraphAndMCP(t *testing.T) {
 		t.Fatalf("BuildDOCXWithBrand: %v", err)
 	}
 	docxMap := readZipFiles(t, docxBytes)
-	if !strings.Contains(docxMap["word/document.xml"], "0F4C81") || !strings.Contains(docxMap["word/document.xml"], "Confidential — Acme Robotics") {
+	if !strings.Contains(docxMap["word/document.xml"], "0F4C81") || !strings.Contains(docxMap["word/footer1.xml"], "Confidential — Acme Robotics") {
 		t.Fatalf("docx missing brand primary color or footer: %s", docxMap["word/document.xml"])
 	}
 	xlsxBytes, err := office.BuildXLSXWithBrand(`{"sheets":[{"name":"P&L","columns":["Line","Amount"],"rows":[["Revenue",1000]]}]}`, bt)

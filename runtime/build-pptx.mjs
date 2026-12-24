@@ -166,13 +166,19 @@ function addTakeawayBar(slide, text, y = 6.22) {
   });
 }
 
+// Comparison columns may be given as "columns" or as a "left"/"right" pair.
+function compareColumns(s) {
+  if (Array.isArray(s.columns) && s.columns.length) return s.columns;
+  return [s.left, s.right].filter((c) => c && typeof c === "object");
+}
+
 function resolveLayout(s, idx, total) {
   const explicit = String(s.layout || "").toLowerCase();
   if (explicit) return explicit;
   if (idx === 0) return "cover";
   if (s.chart && Array.isArray(s.chart.series) && s.chart.series.length) return "chart";
   if (s.table && Array.isArray(s.table.rows) && s.table.rows.length) return "table";
-  if (Array.isArray(s.columns) && s.columns.length >= 2) return "compare";
+  if (compareColumns(s).length >= 2) return "compare";
   if (Array.isArray(s.steps) && s.steps.length >= 2) return "timeline";
   if (Array.isArray(s.stats) && s.stats.length >= 2) return "kpi";
   if (Array.isArray(s.cards) && s.cards.length >= 2) return "grid";
@@ -268,7 +274,7 @@ deck.slides.forEach((s, idx) => {
   } else if (layout === "compare") {
     slide.background = { color: "FFFFFF" };
     const topY = addHeader(slide, s, idx, false);
-    const cols = (s.columns || []).slice(0, 3);
+    const cols = compareColumns(s).slice(0, 3);
     const n = Math.max(2, cols.length);
     const cw = (11.93 - (n - 1) * 0.32) / n;
     const ch = s.takeaway ? 3.8 : 4.45;

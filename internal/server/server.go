@@ -447,7 +447,7 @@ func (s *Server) compileExport(ctx context.Context, a *store.Artifact, v store.V
 				return b, "application/vnd.openxmlformats-officedocument.presentationml.presentation", filename, nil
 			}
 		}
-		b, err := office.BuildPPTXWithBrand(v.Content, brandTheme)
+		b, err := office.BuildPPTXTitled(a.Title, v.Content, brandTheme)
 		return b, "application/vnd.openxmlformats-officedocument.presentationml.presentation", filename, err
 	case "html", "htm":
 		raw := v.Content
