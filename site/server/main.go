@@ -492,10 +492,34 @@ func sameOrigin(originHeader, reqHost string) bool {
 	return strings.EqualFold(u.Host, reqHost)
 }
 
+// siteCSP limits what the page may load and where it may send data. The page
+// uses inline scripts and styles, so those stay allowed; everything else is
+// same-origin apart from Google Fonts.
+const siteCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+	"font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; " +
+	"base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
+// csvSafe stops a spreadsheet from running a cell as a formula when the
+// export is opened: values that start with =, +, - or @ get a leading quote.
+func csvSafe(v string) string {
+	if v == "" {
+		return v
+	}
+	switch v[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + v
+	}
+	return v
+}
+
 func (s *SiteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	w.Header().Set("Content-Security-Policy", siteCSP)
+	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+	}
 
 	if r.URL.Path == "/health" {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -708,7 +732,7 @@ func (s *SiteServer) handleWaitlistExport(w http.ResponseWriter, r *http.Request
 		cw := csv.NewWriter(w)
 		_ = cw.Write([]string{"email", "joined_at", "opt_in", "status", "confirmed_at", "unsubscribed_at"})
 		for _, e := range entries {
-			_ = cw.Write([]string{e.Email, e.JoinedAt, fmt.Sprintf("%v", e.OptIn), e.Status, e.ConfirmedAt, e.UnsubscribedAt})
+			_ = cw.Write([]string{csvSafe(e.Email), csvSafe(e.JoinedAt), fmt.Sprintf("%v", e.OptIn), csvSafe(e.Status), csvSafe(e.ConfirmedAt), csvSafe(e.UnsubscribedAt)})
 		}
 		cw.Flush()
 		return

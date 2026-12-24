@@ -366,3 +366,34 @@ func TestWaitlistOptInDoubleOptInConfirmAndUnsubscribe(t *testing.T) {
 		t.Fatalf("expected 400 on tampered token, got %d", badRec.Code)
 	}
 }
+
+func TestSecurityHeadersAndCSVFormulaGuard(t *testing.T) {
+	if got := csvSafe("=cmd|' /C calc'!A0@evil.example"); got != "'=cmd|' /C calc'!A0@evil.example" {
+		t.Fatalf("formula cell not neutralised: %q", got)
+	}
+	for _, v := range []string{"+a@b.co", "-a@b.co", "@a.co"} {
+		if csvSafe(v) != "'"+v {
+			t.Fatalf("%q not neutralised", v)
+		}
+	}
+	if csvSafe("founder@acme.io") != "founder@acme.io" || csvSafe("") != "" {
+		t.Fatalf("ordinary values must pass through unchanged")
+	}
+
+	srv := NewSiteServer(t.TempDir(), nil, "tok", 5)
+	plain := httptest.NewRecorder()
+	srv.ServeHTTP(plain, httptest.NewRequest(http.MethodGet, "http://chartes.ai/health", nil))
+	if csp := plain.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "frame-ancestors 'self'") {
+		t.Fatalf("missing Content-Security-Policy: %q", csp)
+	}
+	if plain.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatalf("HSTS must not be sent over plain HTTP")
+	}
+	secure := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://chartes.ai/health", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	srv.ServeHTTP(secure, req)
+	if !strings.HasPrefix(secure.Header().Get("Strict-Transport-Security"), "max-age=") {
+		t.Fatalf("HSTS missing on an HTTPS request")
+	}
+}
