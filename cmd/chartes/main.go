@@ -60,6 +60,18 @@ func readToken(envName, path string) string {
 	return ""
 }
 
+// isPlaceholderToken reports whether tok is one of the example values printed
+// in the README, the deploy guides or docker-compose.yml. A server protected
+// by a published string is not protected.
+func isPlaceholderToken(tok string) bool {
+	t := strings.ToLower(strings.TrimSpace(tok))
+	switch t {
+	case "admin-only-secret", "your-token", "changeme", "secret", "token", "password":
+		return true
+	}
+	return strings.HasPrefix(t, "replace-with") || strings.HasPrefix(t, "change-me")
+}
+
 func envBool(name string) bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
 	return v == "1" || v == "true" || v == "yes"
@@ -89,6 +101,10 @@ func cmdServe(args []string) int {
 		log.Fatalf("init store: %v", err)
 	}
 	tok := readToken("CHARTES_TOKEN", *tokenFile)
+	if isPlaceholderToken(tok) {
+		fmt.Fprintf(os.Stderr, "chartes: CHARTES_TOKEN is still a placeholder from the docs (%q).\nSet it to a long random value, for example: openssl rand -hex 24\n", tok)
+		return 1
+	}
 	exp := csync.NewExporter(csync.ConfigFromEnv())
 	srv := server.New(st, exp, tok, *publicURL)
 	if *demoRO {

@@ -11,7 +11,7 @@ services:
     environment:
       PORT: "4200"
       PUBLIC_URL: "${PUBLIC_URL:-http://localhost:4200}"
-      CHARTES_TOKEN: "${CHARTES_TOKEN:-change-me-access-code}"
+      CHARTES_TOKEN: "${CHARTES_TOKEN:?Set CHARTES_TOKEN in .env to a long random value, e.g. openssl rand -hex 24}"
       CHARTES_DEMO: "${CHARTES_DEMO:-true}"
     volumes:
       - chartes_data:/data

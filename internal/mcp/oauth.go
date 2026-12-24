@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +36,7 @@ type OAuthServer struct {
 	codes           map[string]oauthCode
 	tokens          map[string]time.Time
 	externalAuthURL string
+	codeFails       map[string][]time.Time // wrong access codes per client address
 }
 
 // SetExternalAuthServer configures an upstream corporate IdP or MCP Gateway authorization server
@@ -79,6 +82,7 @@ func NewOAuthServer(publicURL, workspaceToken, brandName, brandAccent, statePath
 		clients:      map[string]oauthClient{},
 		codes:        map[string]oauthCode{},
 		tokens:       map[string]time.Time{},
+		codeFails:    map[string][]time.Time{},
 	}
 	o.loadState()
 	return o
@@ -325,9 +329,18 @@ func (o *OAuthServer) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid redirect_uri", http.StatusBadRequest)
 			return
 		}
-		if o.workspaceTok != "" && subtle.ConstantTimeCompare([]byte(accessCode), []byte(o.workspaceTok)) != 1 {
-			o.renderConsentPage(w, clientID, "AI Assistant", redirectURI, state, challenge, "Incorrect workspace access code. Please try again.")
-			return
+		if o.workspaceTok != "" {
+			addr := remoteHost(r)
+			if wait := o.accessCodeLockout(addr); wait > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				http.Error(w, fmt.Sprintf("Too many incorrect access codes. Try again in %d minutes.", int(wait.Minutes())+1), http.StatusTooManyRequests)
+				return
+			}
+			if subtle.ConstantTimeCompare([]byte(accessCode), []byte(o.workspaceTok)) != 1 {
+				o.recordAccessCodeFailure(addr)
+				o.renderConsentPage(w, clientID, "AI Assistant", redirectURI, state, challenge, "Incorrect workspace access code. Please try again.")
+				return
+			}
 		}
 		code := randomToken(24)
 		o.mu.Lock()
@@ -349,6 +362,61 @@ func (o *OAuthServer) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+}
+
+// Wrong access codes are limited per connecting address, so the workspace
+// token cannot be guessed through the sign-in form. The address is the TCP
+// peer, never a forwarded header: a header can be forged to dodge the limit.
+// Behind a reverse proxy every visitor shares the proxy's address, which
+// makes the limit global there; that is the safe direction.
+const (
+	accessCodeMaxFails = 10
+	accessCodeWindow   = 10 * time.Minute
+	accessCodeMaxAddrs = 20000
+)
+
+func remoteHost(r *http.Request) string {
+	if h, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil {
+		return h
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+// accessCodeLockout returns how long addr must wait before trying again, or 0.
+func (o *OAuthServer) accessCodeLockout(addr string) time.Duration {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	cutoff := time.Now().Add(-accessCodeWindow)
+	fails := o.codeFails[addr]
+	for len(fails) > 0 && fails[0].Before(cutoff) {
+		fails = fails[1:]
+	}
+	if len(fails) == 0 {
+		delete(o.codeFails, addr)
+		return 0
+	}
+	o.codeFails[addr] = fails
+	if len(fails) < accessCodeMaxFails {
+		return 0
+	}
+	return time.Until(fails[0].Add(accessCodeWindow))
+}
+
+func (o *OAuthServer) recordAccessCodeFailure(addr string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.codeFails) >= accessCodeMaxAddrs {
+		cutoff := time.Now().Add(-accessCodeWindow)
+		for k, v := range o.codeFails {
+			if len(v) == 0 || v[len(v)-1].Before(cutoff) {
+				delete(o.codeFails, k)
+			}
+		}
+		if len(o.codeFails) >= accessCodeMaxAddrs {
+			o.codeFails = map[string][]time.Time{}
+		}
+	}
+	o.codeFails[addr] = append(o.codeFails[addr], time.Now())
 }
 
 func (o *OAuthServer) renderConsentPage(w http.ResponseWriter, clientID, clientName, redirectURI, state, challenge, errMsg string) {
