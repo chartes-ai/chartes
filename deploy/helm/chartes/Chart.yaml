@@ -2,8 +2,8 @@ apiVersion: v2
 name: chartes
 description: Chartes — Open-Source, Vendor-Agnostic AI Deliverables & MCP Workspace
 type: application
-version: 0.1.5
-appVersion: "0.1.5"
+version: 0.1.6
+appVersion: "0.1.6"
 home: https://chartes.ai
 keywords:
   - mcp
