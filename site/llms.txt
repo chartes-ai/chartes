@@ -20,6 +20,9 @@ docker run --rm -p 4200:4200 \
 ## Connect via MCP
 - Streamable HTTP MCP endpoint: `https://<your-chartes-host>/mcp`
 - Auth: OAuth 2.1 + PKCE, `Authorization: Bearer <token>`, `X-Chartes-Token`, or OIDC JWT (Entra ID `tid`, Google Workspace `hd`, Okta, Auth0, Keycloak)
+- `<token>` is the server's `CHARTES_TOKEN` or a scoped `ka_live_` API key created in Settings > Keys & Audit. The OAuth sign-in page takes `CHARTES_TOKEN` only.
+- Claude Code: `claude mcp add --transport http chartes https://<your-chartes-host>/mcp --header "Authorization: Bearer <token>"` (keep the name and URL before `--header`; leave `--header` off when the server has no token)
+- JSON clients need `"type": "http"` next to `"url"`.
 - Stdio proxy: `CHARTES_TOKEN=<token> chartes mcp --url https://<your-chartes-host>`
 - Inline MCP App resource: `ui://chartes/canvas`
 

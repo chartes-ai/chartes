@@ -79,13 +79,15 @@ Chartes decouples the deliverable from the AI vendor:
 ### 1. Pre-Built Docker Image (Multi-Arch `linux/amd64` & `linux/arm64`)
 
 ```bash
+export CHARTES_TOKEN=$(openssl rand -hex 24); echo "CHARTES_TOKEN=$CHARTES_TOKEN"   # save this
 docker run -d --name chartes -p 4200:4200 \
   -v chartes_data:/data \
-  -e PUBLIC_URL=http://localhost:4200 \
-  -e CHARTES_TOKEN=replace-with-strong-token \
+  -e CHARTES_TOKEN="$CHARTES_TOKEN" \
   -e CHARTES_DEMO=true \
   ghcr.io/chartes-ai/chartes:latest
 ```
+
+`CHARTES_TOKEN` is the server access token: the app and the MCP sign-in page ask for it. The server refuses to start with a placeholder value such as `changeme` (check `docker logs chartes` if the container exits). Set `PUBLIC_URL` (for example `-e PUBLIC_URL=https://chartes.example.com`) when the server is reached through a domain or reverse proxy; without it, links follow the address each request arrives on.
 
 To host a safe **public read-only demo** (auto-seeds showcase, blocks all anonymous writes unless the master `CHARTES_TOKEN` is sent):
 
@@ -93,7 +95,7 @@ To host a safe **public read-only demo** (auto-seeds showcase, blocks all anonym
 docker run -d --name chartes-demo -p 4200:4200 \
   -e PUBLIC_URL=https://demo.chartes.ai \
   -e CHARTES_DEMO_READONLY=true \
-  -e CHARTES_TOKEN=admin-only-secret \
+  -e CHARTES_TOKEN="$(openssl rand -hex 24)" \
   ghcr.io/chartes-ai/chartes:latest
 ```
 
@@ -124,7 +126,19 @@ CHARTES_TOKEN=dev-secret ./chartes serve --listen 127.0.0.1:4200 --data ./data -
 
 Click **Connect AI** in the bottom-left sidebar for 1-click deep links (Cursor, VS Code) and OAuth 2.1 + PKCE setup, or point any MCP client at:
 
-- **Streamable HTTP MCP:** `https://your-host/mcp` (supports `Authorization: Bearer <token>`, `X-Chartes-Token`, OIDC JWT, or OAuth 2.1 + PKCE)
+- **Streamable HTTP MCP:** `https://your-host/mcp` (supports `Authorization: Bearer <token>`, `X-Chartes-Token`, OIDC JWT, or OAuth 2.1 + PKCE). `<token>` is the server's `CHARTES_TOKEN` or a scoped `ka_live_` API key created in Settings > Keys & Audit. The OAuth sign-in page takes `CHARTES_TOKEN` only.
+- **Claude Code:**
+  ```bash
+  # Server started without CHARTES_TOKEN
+  claude mcp add --transport http chartes http://localhost:4200/mcp
+  # Server started with CHARTES_TOKEN: send an API key (or the token itself) as a header
+  claude mcp add --transport http chartes http://localhost:4200/mcp --header "Authorization: Bearer <your-api-key>"
+  ```
+  Keep the name and URL before `--header`.
+- **JSON config** (Claude Code `.mcp.json`, Cursor `.cursor/mcp.json`; in VS Code `.vscode/mcp.json` the top-level key is `servers`):
+  ```json
+  {"mcpServers":{"chartes":{"type":"http","url":"http://localhost:4200/mcp","headers":{"Authorization":"Bearer <your-api-key>"}}}}
+  ```
 - **Stdio MCP proxy:**
   ```bash
   CHARTES_TOKEN=your-token ./chartes mcp --url http://localhost:4200

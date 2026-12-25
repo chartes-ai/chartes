@@ -115,6 +115,11 @@ svg.ic.sm{width:14px;height:14px}
 .sfoot{height:44px;padding:0 12px 0 16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex:none}
 .sfoot-link{border:none;background:transparent;color:var(--muted);font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:6px;padding:5px 6px;margin-left:-6px;border-radius:var(--r);cursor:pointer;transition:all .14s}
 .sfoot-link:hover{color:var(--ink);background:var(--hover)}
+.sver{flex:none;padding:0 16px 8px;font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sver a{color:inherit;text-decoration:none}
+.sver a:hover{color:var(--ink);text-decoration:underline}
+.connnote{font-size:12px;line-height:1.5;color:var(--ink2);background:var(--code-bg);border:1px solid var(--border);border-radius:9px;padding:9px 11px}
+.connnote a{color:var(--accent);cursor:pointer;text-decoration:underline}
 
 /* Main Area & Minimalist Top Bar */
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);position:relative}
@@ -1194,10 +1199,15 @@ textarea.code{flex:1;width:100%;background:var(--code-bg);color:var(--ink);borde
         <button class="ibtn" id="themebtn" title="Switch light / dark" onclick="toggleTheme()"></button>
       </div>
     </div>
+    <div class="sver" id="sver" style="display:none"><a id="sverlink" target="_blank" rel="noopener"></a></div>
   </aside>
 
   <!-- Main Workspace -->
   <main class="main">
+    <div class="demobar" id="lockbar">
+      <span id="lockmsg"></span>
+      <span style="display:flex;align-items:center;gap:12px"><a href="#" onclick="unlockPrivate(true);return false">Sign in</a></span>
+    </div>
     <div class="demobar" id="demobar">
       <span><b>Live Public Demo</b> (read-only) — Explore interactive apps, live Excel formulas, ELK diagrams, Context Graph &amp; real .xlsx/.pptx/.docx exports.</span>
       <span style="display:flex;align-items:center;gap:12px">
@@ -1408,11 +1418,11 @@ textarea.code{flex:1;width:100%;background:var(--code-bg);color:var(--ink);borde
 </div>
 
 <div class="modalbg" id="connectmodal" onclick="if(event.target===this)closeModal('connectmodal')">
-  <div class="modal" style="width:min(580px,100%)">
+  <div class="modal" style="width:min(580px,100%);max-height:calc(100vh - 32px);overflow-y:auto">
     <h3>Connect your AI</h3>
     <p class="sub">Use this workspace inside Claude, ChatGPT, Cursor, VS Code, or any other AI app.</p>
     <div id="connbody" style="display:flex;flex-direction:column;gap:12px"></div>
-    <div style="display:flex;justify-content:flex-end"><button class="btn ghost" onclick="closeModal('connectmodal')">Done</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span id="connver" style="font-family:var(--mono);font-size:11px;color:var(--muted)"></span><button class="btn ghost" onclick="closeModal('connectmodal')">Done</button></div>
   </div>
 </div>
 
@@ -1608,7 +1618,7 @@ const NO_SSE = new URLSearchParams(location.search).get('nosse') === '1';
 if (IS_EMBED || IS_SHARE) document.getElementById('app').classList.add('embed');
 if (IS_SHARE) document.getElementById('app').classList.add('share');
 
-let CFG = { ai_enabled: false, browser_writes: false, auth_required: false, brand_name: 'Workspace', brand_accent: '#1E6F5C', providers: [], default_provider: '', mcp_url: '', sync_targets: { local: true } };
+let CFG = { ai_enabled: false, browser_writes: false, auth_required: false, mcp_auth_required: false, version: '', commit: '', brand_name: 'Workspace', brand_accent: '#1E6F5C', providers: [], default_provider: '', mcp_url: '', sync_targets: { local: true } };
 let SEL_PROVIDER = '', LIST = [], CUR = null, SEL_VER = 0, MODE = 'preview', FILTER = '', FOLDER_FILTER = '';
 let ACTIVE_RPANEL = ''; // 'props' | 'sources' | 'ai' | 'comments' | 'history' | ''
 let SHEET_WB = null, SHEET_IDX = 0, SEL_CELL = [0, 0], SLIDE_IDX = 0, SHEET_DIRTY = false, EDITING_CELL = null, SHEET_GRID = [];
@@ -1740,7 +1750,10 @@ function toggleMenu(id, ev){
 }
 document.addEventListener('click', closeMenus);
 function openModal(id){ document.getElementById(id).classList.add('show'); }
-function closeModal(id){ document.getElementById(id).classList.remove('show'); }
+function closeModal(id){
+  document.getElementById(id).classList.remove('show');
+  if (id === 'authmodal' && AUTH_RESOLVER) { const r = AUTH_RESOLVER; AUTH_RESOLVER = null; r(''); }
+}
 
 function showShimmer(title, sub){
   const t0 = Date.now(), base = title || 'Working on it…';
@@ -2046,9 +2059,58 @@ function renderHistoryPanel(el){
 }
 
 /* ---- Auth & API ---- */
-function askAuthModal(){
+// Private mode: every read needs a credential, so once one is stored it is sent
+// with all same-origin requests. Off unless the server reported it is locked.
+let PRIV_SEND_TOKEN = false;
+const _rawFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  if (PRIV_SEND_TOKEN && typeof input === 'string' && input.startsWith('/') && !input.startsWith('//')) {
+    const t = localStorage.getItem('chartes_token') || '';
+    if (t) {
+      const h = new Headers((init && init.headers) || {});
+      if (!h.has('X-Artifacts-Token') && !h.has('X-Chartes-Token') && !h.has('Authorization')) h.set('X-Artifacts-Token', t);
+      init = { ...(init || {}), headers: h };
+    }
+  }
+  return _rawFetch(input, init);
+};
+async function loadConfig(){
+  try { const r = await fetch('/api/config'); if (r.ok) CFG = await r.json(); } catch(_) {}
+}
+function renderLockBar(){
+  const bar = document.getElementById('lockbar'), msg = document.getElementById('lockmsg');
+  if (!bar || !msg) return;
+  bar.classList.toggle('show', !!CFG.locked);
+  if (!CFG.locked) return;
+  msg.innerHTML = CFG.token_set
+    ? '<b>Private mode is on.</b> Sign in with the server access token (CHARTES_TOKEN), an API key or SSO to see this workspace.'
+    : '<b>Private mode is on and this server has no access token.</b> Sign in with an API key or SSO. No key? Restart the server with CHARTES_TOKEN set, then sign in with that token.';
+}
+// Asks for a credential until the server accepts it or the prompt is dismissed.
+// Returns true once the workspace is unlocked.
+async function unlockPrivate(reload){
+  PRIV_SEND_TOKEN = true;
+  if (CFG.locked && localStorage.getItem('chartes_token')) await loadConfig();
+  let tries = 0;
+  while (CFG.locked) {
+    renderLockBar();
+    if (tries++) toast('That token or key was not accepted');
+    localStorage.removeItem('chartes_token');
+    const tok = await askAuthModal(CFG.token_set
+      ? 'Private mode is on. Enter the server access token (CHARTES_TOKEN) or an API key to see this workspace.'
+      : 'Private mode is on and this server has no access token. Enter an API key to see this workspace. No key? Restart the server with CHARTES_TOKEN set, then enter that token here.');
+    if (!tok) return false;
+    await loadConfig();
+  }
+  renderLockBar();
+  if (reload) { applyConfig(); await refreshList(); await routeFromLocation(true); }
+  return true;
+}
+function askAuthModal(why){
   return new Promise(resolve => {
     AUTH_RESOLVER = resolve;
+    const sub = document.querySelector('#authmodal .sub');
+    if (sub) sub.textContent = why || 'Sign in with your organization SSO or enter your access code.';
     document.getElementById('authinput').value = '';
     const ssoBox = document.getElementById('authsso');
     const ssoBtn = document.getElementById('authssobtn');
@@ -2066,9 +2128,10 @@ function askAuthModal(){
 }
 function submitAuth(){
   const val = document.getElementById('authinput').value.trim();
-  closeModal('authmodal');
   if (val) localStorage.setItem('chartes_token', val);
-  if (AUTH_RESOLVER) { const r = AUTH_RESOLVER; AUTH_RESOLVER = null; r(val); }
+  const r = AUTH_RESOLVER; AUTH_RESOLVER = null;
+  closeModal('authmodal');
+  if (r) r(val);
 }
 async function apiWrite(url, method, body){
   let tok = localStorage.getItem('chartes_token') || '';
@@ -5262,27 +5325,69 @@ function toggleFullscreen(){const el=document.querySelector('.main');if(!documen
 
 function copyAndOpenConnector(destUrl, appName){
   const u = window._CONN_URL || (CFG.mcp_url || (location.origin + '/mcp'));
-  navigator.clipboard?.writeText(u).catch(()=>{});
-  toast(`Link copied — paste into ${appName} and sign in`);
+  // Start the copy, then open the tab inside the same click so it is not treated as a pop-up.
+  const copied = copyTextSafe(u);
   window.open(destUrl, '_blank', 'noopener');
+  copied.then(ok => toast(ok ? `Link copied — paste into ${appName} and sign in` : `Copy failed. Select the link here and copy it, then paste into ${appName}`));
 }
 function copyConnText(which){
   const v = (window._CONN_SNIPPETS && window._CONN_SNIPPETS[which]) || window._CONN_URL || '';
-  navigator.clipboard?.writeText(v).catch(()=>{});
-  toast('Copied');
+  copyTextSafe(v).then(ok => toast(ok ? 'Copied' : 'Copy failed. Select the text and copy it'));
 }
-function openConnect(){
+const KEY_PLACEHOLDER = '<your-api-key>';
+function verLabel(){
+  const v = String(CFG.version || 'dev');
+  return 'Chartes ' + (/^\d/.test(v) ? 'v' : '') + v + (CFG.commit ? ' · ' + String(CFG.commit).slice(0, 7) : '');
+}
+function mcpNeedsAuth(){ return !!(CFG.mcp_auth_required ?? CFG.auth_required); }
+// Builds every connect snippet for MCP URL u. bearer is an API key, a
+// placeholder, or '' when the server needs no credential. The server name and
+// URL stay in front of --header: Claude Code reads --header as a list, so a
+// header placed before the name swallows it.
+function connSnippets(u, bearer){
+  const hdr = bearer ? 'Bearer ' + bearer : '';
+  const entry = { type: 'http', url: u };
+  const cur = { url: u };
+  const vsc = { name: 'chartes', type: 'http', url: u };
+  if (hdr) { entry.headers = { Authorization: hdr }; cur.headers = { Authorization: hdr }; vsc.headers = { Authorization: hdr }; }
+  return {
+    url: u,
+    cli: `claude mcp add --transport http chartes ${u}` + (hdr ? ` --header "Authorization: ${hdr}"` : ''),
+    json: JSON.stringify({ mcpServers: { chartes: entry } }, null, 2),
+    curl: `curl -s -X POST ${u} -H "Content-Type: application/json"` + (hdr ? ` -H "Authorization: ${hdr}"` : '') + ` -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
+    cursorLink: `cursor://anysphere.cursor-deeplink/mcp/install?name=chartes&config=${encodeURIComponent(btoa(JSON.stringify(cur)))}`,
+    vscodeLink: `vscode:mcp/install?${encodeURIComponent(JSON.stringify(vsc))}`,
+  };
+}
+function connUseKey(){
+  const v = (document.getElementById('connkey')?.value || '').trim();
+  openConnect(v);
+}
+function openConnect(key){
   const u = CFG.mcp_url || (location.origin + '/mcp');
   window._CONN_URL = u;
-  const cursorCfg = btoa(JSON.stringify({ url: u }));
-  const cursorLink = `cursor://anysphere.cursor-deeplink/mcp/install?name=chartes&config=${encodeURIComponent(cursorCfg)}`;
-  const vscodeCfg = JSON.stringify({ name: 'chartes', type: 'http', url: u });
-  const vscodeLink = `vscode:mcp/install?${encodeURIComponent(vscodeCfg)}`;
-  const cliCmd = `claude mcp add --transport http chartes ${u}`;
-  const rawJson = JSON.stringify({ mcpServers: { chartes: { type: 'http', url: u } } }, null, 2);
-  window._CONN_SNIPPETS = { url: u, cli: cliCmd, json: rawJson };
+  key = typeof key === 'string' ? key.trim() : '';
+  const needAuth = mcpNeedsAuth();
+  const sn = connSnippets(u, needAuth || key ? (key || KEY_PLACEHOLDER) : '');
+  // One-click links never carry the placeholder: with no key they fall back to the browser sign-in.
+  const links = connSnippets(u, key);
+  window._CONN_SNIPPETS = { url: u, cli: sn.cli, json: sn.json };
+  let host = '';
+  try { host = new URL(u).hostname; } catch(_) {}
+  const localOnly = /^(localhost$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(host) || u.startsWith('http://');
+  const ideNote = key ? ' Your API key is included.' : '';
+  const cv = document.getElementById('connver');
+  if (cv) cv.textContent = verLabel();
 
   document.getElementById('connbody').innerHTML = `
+    ${needAuth ? `<div class="connnote">
+      <b>This server requires sign-in.</b> Without a key, each app opens a sign-in page that asks for the server access token (CHARTES_TOKEN). Claude Code and other config-file clients work best with an API key sent as a header: <a onclick="closeModal('connectmodal');openAdminConsole('keys')">create an API key</a> in Settings, then paste it here to fill in the commands and the Cursor and VS Code installs. It stays in this dialog and is not saved.
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <input id="connkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste API key (ka_live_...)" value="${esc(key)}" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault();connUseKey()}">
+        <button class="btn sm" onclick="connUseKey()">Fill in</button>
+      </div>
+    </div>` : ''}
+    ${localOnly ? `<div style="font-size:11.5px;color:var(--muted)">Claude and ChatGPT on the web connect from the internet, so they need a public https address (set PUBLIC_URL). This address only works for apps on your own network, such as Claude Code, Cursor and VS Code.</div>` : ''}
     <div class="conngrid">
       <div class="conncard">
         <div class="conncard-top"><b>Claude</b><span>Web &amp; Desktop</span></div>
@@ -5296,13 +5401,13 @@ function openConnect(){
       </div>
       <div class="conncard">
         <div class="conncard-top"><b>Cursor</b><span>1-Click Install</span></div>
-        <p>Opens Cursor directly with this workspace pre-filled—just click Install to confirm.</p>
-        <a class="btn sm" href="${esc(cursorLink)}">Add to Cursor ↗</a>
+        <p>Opens Cursor directly with this workspace pre-filled. Just click Install to confirm.${esc(ideNote)}</p>
+        <a class="btn sm" href="${esc(links.cursorLink)}">Add to Cursor ↗</a>
       </div>
       <div class="conncard">
         <div class="conncard-top"><b>VS Code</b><span>1-Click Install</span></div>
-        <p>Opens VS Code / GitHub Copilot with this workspace pre-filled—one click to confirm.</p>
-        <a class="btn sm" href="${esc(vscodeLink)}">Add to VS Code ↗</a>
+        <p>Opens VS Code / GitHub Copilot with this workspace pre-filled. One click to confirm.${esc(ideNote)}</p>
+        <a class="btn sm" href="${esc(links.vscodeLink)}">Add to VS Code ↗</a>
       </div>
     </div>
     <div>
@@ -5312,15 +5417,18 @@ function openConnect(){
         <button class="btn sm" onclick="copyConnText('url')">Copy</button>
       </div>
     </div>
-    <details class="connadv">
+    <details class="connadv"${needAuth ? ' open' : ''}>
       <summary>Developer &amp; terminal setup</summary>
       <div style="display:flex;flex-direction:column;gap:8px">
+        ${needAuth && !key ? `<div>Replace <code>${esc(KEY_PLACEHOLDER)}</code> with an API key from <a style="color:var(--accent);cursor:pointer;text-decoration:underline" onclick="closeModal('connectmodal');openAdminConsole('keys')">Settings, Keys &amp; Audit</a> (or with the server's CHARTES_TOKEN). The command fails with a 401 until you do.</div>` : ''}
+        <div style="font-size:11.5px">Claude Code (run in a terminal)</div>
         <div style="position:relative">
-          <pre class="snippet" style="margin:0">${esc(cliCmd)}</pre>
+          <pre class="snippet" style="margin:0;padding-right:64px">${esc(sn.cli)}</pre>
           <button class="btn sm" style="position:absolute;top:6px;right:6px" onclick="copyConnText('cli')">Copy</button>
         </div>
+        <div style="font-size:11.5px">JSON config for Claude Code (.mcp.json) and Cursor (.cursor/mcp.json). In VS Code (.vscode/mcp.json) the top-level key is "servers".</div>
         <div style="position:relative">
-          <pre class="snippet" style="margin:0">${esc(rawJson)}</pre>
+          <pre class="snippet" style="margin:0;padding-right:64px">${esc(sn.json)}</pre>
           <button class="btn sm" style="position:absolute;top:6px;right:6px" onclick="copyConnText('json')">Copy</button>
         </div>
       </div>
@@ -5383,6 +5491,13 @@ function applyConfig(){
   syncBrandDeckTheme();
   const db = document.getElementById('demobar');
   if (db) db.classList.toggle('show', !!CFG.demo_readonly);
+  const sv = document.getElementById('sver'), svl = document.getElementById('sverlink');
+  if (sv && svl && CFG.version) {
+    svl.textContent = verLabel();
+    svl.title = 'Server version';
+    svl.href = /^\d+\.\d+\.\d+$/.test(CFG.version) ? 'https://github.com/chartes-ai/chartes/releases/tag/v' + CFG.version : 'https://github.com/chartes-ai/chartes';
+    sv.style.display = '';
+  }
   if(CFG.current_user){const u=document.getElementById('ssouser');if(u){u.textContent=CFG.current_user;u.style.display='inline';}}
   const bk = CFG.brand_kit || {};
   const rawName = bk.company_name || CFG.brand_name || 'Chartes';
@@ -6671,9 +6786,14 @@ async function adminCreateKey(){
   if (res && res.secret) {
     ADM_NEW_SECRET = res.secret;
     ADM_DRAWER = '';
-    toast('API key minted — copy it now');
+    toast('API key created. Copy the key or a connect command now');
     await openAdminConsole('keys');
   }
+}
+function copyKeySnippet(which){
+  const v = (window._KEY_SNIPPETS && window._KEY_SNIPPETS[which]) || '';
+  if (!v) return;
+  copyTextSafe(v).then(() => toast(which === 'key' ? 'Copied key' : 'Copied'));
 }
 async function adminRevokeKey(id){
   if (!confirm('Revoke this key immediately? Any agent or MCP client using it will be blocked.')) return;
@@ -6784,7 +6904,7 @@ function renderAdminConsole(){
         </div>
         <div class="set-rows">
           <div class="set-row compact">
-            <div class="set-lbl"><b>Private mode</b><span>Require SSO, session, or API key for all views and exports.</span></div>
+            <div class="set-lbl"><b>Private mode</b><span>Require SSO, session, or API key for all views, exports, and MCP.${d.token_set === false ? ' This server has no access token: restart it with CHARTES_TOKEN set (or set up SSO) before turning this on.' : ''}</span></div>
             <div class="set-ctrl">${sw('adm_p_reqauth', !!pol.require_auth)}</div>
           </div>
           <div class="set-row compact">
@@ -6847,6 +6967,7 @@ function renderAdminConsole(){
           <span><b>${st.spaces || 0}</b> spaces</span>
           <span><b>${st.active_users || 0}</b> members</span>
           <span><b>${st.active_keys || 0}</b> active keys</span>
+          <span>Chartes <b>${esc(verLabel().replace(/^Chartes /, ''))}</b></span>
         </div>
       </section>`;
   } else if (ADM_TAB === 'access') {
@@ -7051,11 +7172,25 @@ function renderAdminConsole(){
           <div><h2>Scoped API &amp; MCP Keys</h2><p>Least-privilege tokens locked to specific roles and Spaces, stored only by SHA-256 hash.</p></div>
           <button class="btn pri sm" onclick="ADM_DRAWER=ADM_DRAWER==='key'?'':'key';renderAdminConsole()">${ADM_DRAWER==='key'?'Close':'New key'}</button>
         </div>
-        ${ADM_NEW_SECRET ? `<div class="admsecret">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="font-size:13px">Copy your new key now — it won't be shown again</b><button class="btn ghost sm" onclick="ADM_NEW_SECRET='';renderAdminConsole()">Dismiss</button></div>
+        ${d.token_set === false && !(st.private_mode) ? `<div class="connnote">This server was started without an access token, so anyone who can reach it has full access without a key. A key still limits the client that sends it. To make keys required, restart the server with CHARTES_TOKEN set.</div>` : ''}
+        ${ADM_NEW_SECRET ? (() => {
+          const ks = connSnippets(CFG.mcp_url || (location.origin + '/mcp'), ADM_NEW_SECRET);
+          window._KEY_SNIPPETS = { key: ADM_NEW_SECRET, cli: ks.cli, json: ks.json, curl: ks.curl };
+          const snip = (label, which) => `<div style="font-size:11.5px;color:var(--muted)">${label}</div>
+          <div style="position:relative">
+            <pre class="snippet" style="margin:0;padding-right:64px">${esc(ks[which])}</pre>
+            <button class="btn sm" style="position:absolute;top:6px;right:6px" onclick="copyKeySnippet('${which}')">Copy</button>
+          </div>`;
+          return `<div class="admsecret">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="font-size:13px">Copy your new key now. It won't be shown again.</b><button class="btn ghost sm" onclick="ADM_NEW_SECRET='';window._KEY_SNIPPETS=null;renderAdminConsole()">Dismiss</button></div>
           <code>${esc(ADM_NEW_SECRET)}</code>
-          <div><button class="btn pri sm" onclick="copyTextSafe('${esc(ADM_NEW_SECRET)}').then(()=>toast('Copied key'))">Copy key</button></div>
-        </div>` : ''}
+          <div><button class="btn pri sm" onclick="copyKeySnippet('key')">Copy key</button></div>
+          <div style="font-size:12px;color:var(--ink2)">Clients send the key as the header <code style="display:inline;padding:1px 5px">Authorization: Bearer &lt;key&gt;</code>. Ready-to-run setup with this key filled in:</div>
+          ${snip('Claude Code (run in a terminal)', 'cli')}
+          ${snip('JSON config for Claude Code (.mcp.json) and Cursor (.cursor/mcp.json). In VS Code (.vscode/mcp.json) the top-level key is "servers".', 'json')}
+          ${snip('Quick check from a terminal', 'curl')}
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" style="text-decoration:none" href="${esc(ks.cursorLink)}">Add to Cursor ↗</a><a class="btn sm" style="text-decoration:none" href="${esc(ks.vscodeLink)}">Add to VS Code ↗</a></div>
+        </div>`; })() : ''}
         ${ADM_DRAWER === 'key' ? `<div class="set-drawer">
           <div class="fcol"><label>Key name</label><input id="adm_k_name" placeholder="Finance-MCP-Bot"></div>
           <div class="fcol"><label>Role</label><select id="adm_k_role"><option value="editor">Editor</option><option value="viewer">Viewer (read-only)</option><option value="admin">Admin</option></select></div>
@@ -7149,8 +7284,10 @@ async function routeFromLocation(fromPop=false){
 window.addEventListener('popstate', () => { routeFromLocation(true); });
 
 (async function init(){
-  try{const r=await fetch('/api/config');if(r.ok)CFG=await r.json();}catch(_){}
+  await loadConfig();
+  if (CFG.locked && !IS_EMBED && !IS_SHARE) await unlockPrivate(false);
   applyConfig();
+  renderLockBar();
   await refreshList();
   connectSSE();
   const qp=new URLSearchParams(location.search);

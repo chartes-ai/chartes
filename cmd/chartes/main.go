@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,6 +21,20 @@ import (
 
 const Version = "0.1.5"
 
+// Commit is the short build commit, set by release builds with
+// -ldflags "-X main.Commit=<sha>". Empty for a plain go build.
+var Commit = ""
+
+func versionLine() string {
+	if c := strings.TrimSpace(Commit); c != "" {
+		if len(c) > 7 {
+			c = c[:7]
+		}
+		return fmt.Sprintf("chartes %s (%s)", Version, c)
+	}
+	return "chartes " + Version
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -31,7 +46,7 @@ func main() {
 	case "mcp":
 		os.Exit(cmdMCP(os.Args[2:]))
 	case "version", "-v", "--version":
-		fmt.Printf("chartes %s\n", Version)
+		fmt.Println(versionLine())
 		os.Exit(0)
 	default:
 		usage()
@@ -80,6 +95,7 @@ func envBool(name string) bool {
 func cmdServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	defaultPub := strings.TrimSpace(os.Getenv("PUBLIC_URL"))
+	pubConfigured := defaultPub != ""
 	if defaultPub == "" {
 		defaultPub = "http://localhost:4200"
 	}
@@ -96,6 +112,19 @@ func cmdServe(args []string) int {
 		return 2
 	}
 
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "public-url" && strings.TrimSpace(*publicURL) != "" {
+			pubConfigured = true
+		}
+	})
+	if !pubConfigured {
+		// No PUBLIC_URL: default to this machine on the port we listen on.
+		*publicURL = "http://localhost:4200"
+		if _, port, err := net.SplitHostPort(*listen); err == nil && port != "" {
+			*publicURL = "http://localhost:" + port
+		}
+	}
+
 	st, err := store.New(*dataDir)
 	if err != nil {
 		log.Fatalf("init store: %v", err)
@@ -107,6 +136,11 @@ func cmdServe(args []string) int {
 	}
 	exp := csync.NewExporter(csync.ConfigFromEnv())
 	srv := server.New(st, exp, tok, *publicURL)
+	srv.SetBuildInfo(Version, Commit)
+	srv.SetPublicURLAuto(!pubConfigured)
+	if tok == "" && srv.PrivateMode() {
+		log.Printf("warning: Private mode is on but no CHARTES_TOKEN is set. Every view, export and MCP call now needs an API key or SSO sign-in. Set CHARTES_TOKEN to sign in as the owner.")
+	}
 	if *demoRO {
 		srv.SetDemoReadOnly(true)
 	}
@@ -130,7 +164,7 @@ func cmdServe(args []string) int {
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	log.Printf("chartes %s listening on %s (public=%s, data=%s, auth=%v, demo=%v, demo_readonly=%v)", Version, *listen, *publicURL, *dataDir, tok != "", *demo || *demoRO, *demoRO)
+	log.Printf("%s listening on %s (public=%s, data=%s, auth=%v, demo=%v, demo_readonly=%v)", versionLine(), *listen, *publicURL, *dataDir, tok != "", *demo || *demoRO, *demoRO)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("listen: %v", err)
 	}

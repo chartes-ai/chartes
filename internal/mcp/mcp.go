@@ -699,6 +699,10 @@ Never render framework/stack badges (React, Tailwind, Recharts, Vite, MCP) insid
 - Presentations ('slides'): Output structured JSON {"theme":"spruce|midnight|forest|terracotta|ocean|charcoal|teal|berry","title":"...","slides":[...]} using varied visual layouts on EVERY slide (never plain bullet walls!): "cover" (eyebrow, title, subtitle, stats), "kpi" (stats with value/label/delta + takeaway), "chart" (chart:{type:"bar"|"line"|"doughnut",labels:[...],series:[{name,values}]} + callout + bullets), "compare" (columns:[{badge,title,highlight,items}]), "timeline" (steps:[{step,title,detail}]), "grid" (cards:[{title,body}]), "table" (table:{headers,rows}), and "closing" (actions:[{step,title,owner,timing}]). Compiles to native editable PowerPoint charts, tables, and themes (.pptx) + renders live in 16:9.
 - Documents ('doc'): Editorial Markdown (# Title, > callout, ## sections, numbered + bulleted lists, bordered comparison tables, clear next steps). Compiles to styled US Letter .docx with Word Navigation headings.`
 
+// ServerVersion is reported as serverInfo.version by initialize. The server
+// sets it once at startup from the build version, before it starts listening.
+var ServerVersion = "dev"
+
 func HandleRPC(ctx context.Context, req RPCRequest, exec ToolExecutor, res ResourceProvider) *RPCResponse {
 	isNotif := len(req.ID) == 0 || string(req.ID) == "null"
 	switch req.Method {
@@ -726,7 +730,7 @@ func HandleRPC(ctx context.Context, req RPCRequest, exec ToolExecutor, res Resou
 						},
 					},
 				},
-				"serverInfo":   map[string]any{"name": "chartes", "version": "2.0.0"},
+				"serverInfo":   map[string]any{"name": "chartes", "version": ServerVersion},
 				"instructions": ServerInstructions,
 			},
 		}

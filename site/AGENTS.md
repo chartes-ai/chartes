@@ -40,23 +40,31 @@ docker run -d --name chartes-demo -p 4200:4200 \
 
 ### Streamable HTTP MCP (Claude Web / Desktop, Cursor, VS Code, ChatGPT)
 - **URL:** `https://<your-chartes-host>/mcp`
-- **Auth:** OAuth 2.1 + PKCE (auto-discovered via `/.well-known/oauth-protected-resource`), OR header `Authorization: Bearer <CHARTES_TOKEN>` / `X-Chartes-Token: <CHARTES_TOKEN>`.
+- **Auth:** OAuth 2.1 + PKCE (auto-discovered via `/.well-known/oauth-protected-resource`), OR header `Authorization: Bearer <token>` / `X-Chartes-Token: <token>`, where the token is `CHARTES_TOKEN` or a scoped `ka_live_` API key created in Settings > Keys & Audit. The OAuth sign-in page takes `CHARTES_TOKEN` only.
 
-### Cursor / VS Code `.mcp.json`
+### Claude Code
+```bash
+claude mcp add --transport http chartes http://localhost:4200/mcp --header "Authorization: Bearer <CHARTES_TOKEN or ka_live_ API key>"
+```
+Keep the name and URL before `--header`. Leave `--header` off when the server has no token.
+
+### JSON config (Claude Code `.mcp.json`, Cursor `.cursor/mcp.json`)
 ```json
 {
   "mcpServers": {
     "chartes": {
+      "type": "http",
       "url": "http://localhost:4200/mcp",
       "headers": {
-        "Authorization": "Bearer ${CHARTES_TOKEN}"
+        "Authorization": "Bearer <CHARTES_TOKEN or ka_live_ API key>"
       }
     }
   }
 }
 ```
+VS Code (`.vscode/mcp.json`): the same entry under a top-level `"servers"` key.
 
-### Stdio Proxy (Claude Code / Codex / Local CLI Agents)
+### Stdio Proxy (Codex / stdio-only agents)
 ```bash
 CHARTES_TOKEN=your-token chartes mcp --url http://localhost:4200
 ```

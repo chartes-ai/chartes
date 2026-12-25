@@ -7,7 +7,8 @@ COPY go.mod go.sum* ./
 RUN go mod download || true
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/chartes ./cmd/chartes
+ARG COMMIT=""
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.Commit=${COMMIT}" -o /out/chartes ./cmd/chartes
 
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
@@ -39,4 +40,4 @@ EXPOSE 4200
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -fsS http://127.0.0.1:${PORT}/health || exit 1
 
-ENTRYPOINT ["/bin/sh", "-c", "exec /usr/local/bin/chartes serve --listen 0.0.0.0:${PORT:-4200} --data /data --public-url \"${PUBLIC_URL:-http://localhost:${PORT:-4200}}\""]
+ENTRYPOINT ["/bin/sh", "-c", "exec /usr/local/bin/chartes serve --listen 0.0.0.0:${PORT:-4200} --data /data"]

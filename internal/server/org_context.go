@@ -571,7 +571,9 @@ func (s *Server) extractBearerOrHeaderToken(r *http.Request) string {
 
 func (s *Server) hasValidAdminToken(r *http.Request) bool {
 	if s.token == "" {
-		return true
+		// Open single-user server: anonymous is the owner, unless Private mode
+		// is on or the request presents an API key that does not validate.
+		return !s.PrivateMode() && !s.badKeyPresented(r)
 	}
 	if tok := strings.TrimSpace(r.Header.Get("X-Artifacts-Token")); tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
 		return true

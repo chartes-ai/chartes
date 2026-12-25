@@ -987,6 +987,9 @@ func (s *Server) handleAdminHTTP(w http.ResponseWriter, r *http.Request) bool {
 				"private_mode":    pol.RequireAuth || strings.EqualFold(os.Getenv("CHARTES_PRIVATE_MODE"), "true"),
 				"proxy_sso_trust": strings.EqualFold(os.Getenv("CHARTES_TRUST_PROXY_HEADERS"), "true"),
 			},
+			"version":     s.Version(),
+			"commit":      s.commit,
+			"token_set":   s.token != "",
 			"policy":      pol,
 			"sso":         s.rbac.SSOPublic(),
 			"users":       users,
@@ -1232,6 +1235,13 @@ func (s *Server) handleAdminHTTP(w http.ResponseWriter, r *http.Request) bool {
 			var in GovernancePolicy
 			if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+				return true
+			}
+			// Private mode needs a way to sign in. Turning it on from an open,
+			// anonymous session on a server with no access token would lock
+			// everyone out, including the person flipping the switch.
+			if in.RequireAuth && !s.rbac.Policy().RequireAuth && s.token == "" && caller.User == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Private mode needs a way to sign in first. Restart the server with CHARTES_TOKEN set (or sign in through SSO), then turn it on."})
 				return true
 			}
 			pol, err := s.rbac.SetPolicy(in)

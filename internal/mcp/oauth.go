@@ -37,6 +37,36 @@ type OAuthServer struct {
 	tokens          map[string]time.Time
 	externalAuthURL string
 	codeFails       map[string][]time.Time // wrong access codes per client address
+	baseFromRequest bool                   // publicURL is only a default: build links from the request host
+	codeRequired    func() bool            // extra reason to demand an access code when no token is set
+}
+
+// SetBaseURLFromRequest makes the discovery documents and the WWW-Authenticate
+// header follow the host a request arrived on instead of the default public
+// URL. Used when no PUBLIC_URL was configured.
+func (o *OAuthServer) SetBaseURLFromRequest(v bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.baseFromRequest = v
+}
+
+// SetCodeRequired installs a check that makes the sign-in page demand an
+// access code even when the server has no token (Private mode). With no token
+// there is no code that can match, so sign-in is refused with an explanation.
+func (o *OAuthServer) SetCodeRequired(f func() bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.codeRequired = f
+}
+
+func (o *OAuthServer) needCode() bool {
+	if o.workspaceTok != "" {
+		return true
+	}
+	o.mu.Lock()
+	f := o.codeRequired
+	o.mu.Unlock()
+	return f != nil && f()
 }
 
 // SetExternalAuthServer configures an upstream corporate IdP or MCP Gateway authorization server
@@ -144,7 +174,10 @@ func randomToken(nBytes int) string {
 }
 
 func (o *OAuthServer) baseURL(r *http.Request) string {
-	if o.publicURL != "" {
+	o.mu.Lock()
+	fromReq := o.baseFromRequest
+	o.mu.Unlock()
+	if o.publicURL != "" && !(fromReq && r != nil && r.Host != "") {
 		return o.publicURL
 	}
 	scheme := "http"
@@ -329,7 +362,11 @@ func (o *OAuthServer) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid redirect_uri", http.StatusBadRequest)
 			return
 		}
-		if o.workspaceTok != "" {
+		if o.needCode() {
+			if o.workspaceTok == "" {
+				o.renderConsentPage(w, clientID, "AI Assistant", redirectURI, state, challenge, "This server is in Private mode without an access token, so browser sign-in is unavailable. Connect with an API key header instead, or restart the server with CHARTES_TOKEN set.")
+				return
+			}
 			addr := remoteHost(r)
 			if wait := o.accessCodeLockout(addr); wait > 0 {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
@@ -338,7 +375,12 @@ func (o *OAuthServer) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			}
 			if subtle.ConstantTimeCompare([]byte(accessCode), []byte(o.workspaceTok)) != 1 {
 				o.recordAccessCodeFailure(addr)
-				o.renderConsentPage(w, clientID, "AI Assistant", redirectURI, state, challenge, "Incorrect workspace access code. Please try again.")
+				msg := "Incorrect access token. Enter the CHARTES_TOKEN this server was started with."
+				if strings.HasPrefix(accessCode, "ka_live_") {
+					msg = "That is an API key. This page takes the server access token (CHARTES_TOKEN). To connect with an API key, add it to your client as the header Authorization: Bearer <key> (see Connect AI in the app)."
+				}
+				msg += fmt.Sprintf(" After %d wrong tries, sign-in from your address is paused for %d minutes.", accessCodeMaxFails, int(accessCodeWindow.Minutes()))
+				o.renderConsentPage(w, clientID, "AI Assistant", redirectURI, state, challenge, msg)
 				return
 			}
 		}
@@ -420,14 +462,15 @@ func (o *OAuthServer) recordAccessCodeFailure(addr string) {
 }
 
 func (o *OAuthServer) renderConsentPage(w http.ResponseWriter, clientID, clientName, redirectURI, state, challenge, errMsg string) {
-	needCode := o.workspaceTok != ""
+	needCode := o.needCode()
 	errHTML := ""
 	if errMsg != "" {
 		errHTML = fmt.Sprintf(`<div style="color:#cc3d3d;background:rgba(204,61,61,.08);border:1px solid rgba(204,61,61,.2);padding:9px 12px;border-radius:9px;font-size:13px">%s</div>`, html.EscapeString(errMsg))
 	}
 	inputHTML := ""
 	if needCode {
-		inputHTML = `<input name="access_code" type="password" required autofocus placeholder="Workspace access code" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(28,27,24,.18);background:#FAF9F5;font-size:14px;outline:none">`
+		inputHTML = `<input name="access_code" type="password" required autofocus placeholder="Server access token (CHARTES_TOKEN)" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(28,27,24,.18);background:#FAF9F5;font-size:14px;outline:none">
+  <p style="font-size:12.5px">Enter the access token this server was started with (the <b>CHARTES_TOKEN</b> setting). API keys made in Settings are not entered here: add one to your client as the header <code>Authorization: Bearer &lt;key&gt;</code> instead.</p>`
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)

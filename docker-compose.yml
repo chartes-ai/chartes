@@ -10,7 +10,7 @@ services:
         required: false
     environment:
       PORT: "4200"
-      PUBLIC_URL: "${PUBLIC_URL:-http://localhost:4200}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
       CHARTES_TOKEN: "${CHARTES_TOKEN:?Set CHARTES_TOKEN in .env to a long random value, e.g. openssl rand -hex 24}"
       CHARTES_DEMO: "${CHARTES_DEMO:-true}"
     volumes:

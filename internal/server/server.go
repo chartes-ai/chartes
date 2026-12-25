@@ -49,6 +49,102 @@ type Server struct {
 	oidc         *OIDCJWKSVerifier
 	brandClient  *http.Client // optional test override; production uses SSRF-safe client
 	demoReadOnly bool
+	version      string
+	commit       string
+	pubAuto      bool // no PUBLIC_URL configured: links for a request follow the address it came in on
+}
+
+// SetBuildInfo records the running version (and optional build commit) so the
+// UI, /health, /api/config and MCP initialize all report the same value.
+func (s *Server) SetBuildInfo(version, commit string) {
+	if s == nil {
+		return
+	}
+	s.version = strings.TrimSpace(version)
+	s.commit = strings.TrimSpace(commit)
+	mcp.ServerVersion = s.Version()
+}
+
+func (s *Server) Version() string {
+	if s == nil || s.version == "" {
+		return "dev"
+	}
+	return s.version
+}
+
+// SetPublicURLAuto marks the public URL as a default rather than configured.
+// The Connect dialog and the OAuth discovery documents then use the host the
+// request arrived on, so a server reached on another port or from another
+// machine does not hand out localhost links.
+func (s *Server) SetPublicURLAuto(v bool) {
+	if s == nil {
+		return
+	}
+	s.pubAuto = v
+	if s.oauth != nil {
+		s.oauth.SetBaseURLFromRequest(v)
+	}
+}
+
+func (s *Server) baseURL(r *http.Request) string {
+	if s.pubAuto && r != nil && r.Host != "" {
+		scheme := "http"
+		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+			scheme = "https"
+		}
+		return scheme + "://" + r.Host
+	}
+	return s.publicURL
+}
+
+// PrivateMode reports whether every view and export needs a signed-in caller
+// (CHARTES_PRIVATE_MODE=true or the Private mode policy switch).
+func (s *Server) PrivateMode() bool {
+	if s == nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("CHARTES_PRIVATE_MODE")), "true") {
+		return true
+	}
+	return s.rbac != nil && s.rbac.Policy().RequireAuth
+}
+
+// TokenSet reports whether the server was started with an access token.
+func (s *Server) TokenSet() bool {
+	return s != nil && s.token != ""
+}
+
+// badKeyPresented reports whether the request carries a ka_live_ API key that
+// is unknown, revoked or expired. Such a request is never treated as the open
+// anonymous caller, even on a server without an access token.
+func (s *Server) badKeyPresented(r *http.Request) bool {
+	tok := s.extractBearerOrHeaderToken(r)
+	if s.rbac == nil || !strings.HasPrefix(tok, "ka_live_") {
+		return false
+	}
+	_, ok := s.rbac.ValidateKey(tok)
+	return !ok
+}
+
+// mcpCredentialRejected reports whether an MCP client sent a credential that
+// can only be a mistake: a placeholder copied from the Connect dialog or the
+// docs without the key filled in (for example "<your-api-key>"). On a server
+// without an access token the request would otherwise succeed as the open
+// caller and hide the mistake. Unknown, revoked and expired ka_live_ keys are
+// refused by tokenOK. Any other bearer on a server without an access token is
+// ignored, as it always was, so clients that insist on sending some key keep
+// working.
+func (s *Server) mcpCredentialRejected(r *http.Request) bool {
+	tok := s.extractBearerOrHeaderToken(r)
+	return len(tok) > 2 && strings.HasPrefix(tok, "<") && strings.HasSuffix(tok, ">")
+}
+
+// privateLocked reports whether this request is shut out by Private mode: the
+// workspace API answers it with 401 until it carries a credential. The UI
+// reads it from /api/config to show a sign-in prompt instead of an empty
+// workspace.
+func (s *Server) privateLocked(r *http.Request) bool {
+	return s.PrivateMode() && !s.tokenOK(r) && s.requestUser(r) == ""
 }
 
 // SetDemoReadOnly switches the server into public read-only demo mode where
@@ -122,7 +218,7 @@ func New(st *store.Store, exp *csync.Exporter, token, publicURL string) *Server 
 		}
 		oauthSrv.SetExternalAuthServer(ext)
 	}
-	return &Server{
+	srv := &Server{
 		store:      st,
 		exporter:   exp,
 		builder:    builder.New(""),
@@ -138,6 +234,10 @@ func New(st *store.Store, exp *csync.Exporter, token, publicURL string) *Server 
 		rbac:       rbacMgr,
 		oidc:       NewOIDCJWKSVerifier(),
 	}
+	// Private mode on a server without an access token: the sign-in page must
+	// not approve a connection with no code at all.
+	oauthSrv.SetCodeRequired(srv.PrivateMode)
+	return srv
 }
 
 func (s *Server) trustProxyHeaders(r *http.Request) bool {
@@ -215,8 +315,8 @@ func (s *Server) sameOriginBrowser(r *http.Request) bool {
 }
 
 func (s *Server) tokenOK(r *http.Request) bool {
-	if s.token == "" {
-		return true
+	if s.token == "" && !s.PrivateMode() {
+		return !s.badKeyPresented(r)
 	}
 	if s.ai != nil && s.ai.BrowserWrites() && s.sameOriginBrowser(r) {
 		return true
@@ -245,7 +345,7 @@ func (s *Server) tokenOK(r *http.Request) bool {
 		if s.oauth != nil && s.oauth.ValidateToken(tok) {
 			return true
 		}
-		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
+		if s.token != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
 			return true
 		}
 	}
@@ -262,9 +362,7 @@ func (s *Server) tokenOK(r *http.Request) bool {
 }
 
 func (s *Server) privateModeBlocked(r *http.Request) bool {
-	envPriv := strings.EqualFold(strings.TrimSpace(os.Getenv("CHARTES_PRIVATE_MODE")), "true")
-	polPriv := s.rbac != nil && s.rbac.Policy().RequireAuth
-	if !envPriv && !polPriv {
+	if !s.PrivateMode() {
 		return false
 	}
 	p := r.URL.Path
@@ -799,6 +897,9 @@ func (s *Server) executeMCPTool(ctx context.Context, upstreamBearer string, name
 		caller := callerFromCtx(ctx)
 		folder, spaceName, spaceID, spaceVis := s.resolveFolderAndSpace(str("space"), str("folder"))
 		if !s.canWriteFolder(caller, folder) {
+			if len(caller.AllowedSpaces) > 0 && roleRank(caller.EffectiveRole()) >= roleRank(RoleEditor) && !s.folderInSpaceList(folder, caller.AllowedSpaces) {
+				return errRes("forbidden: this key is limited to these spaces: " + strings.Join(caller.AllowedSpaces, ", ") + ". Pass space=<one of them>.")
+			}
 			return errRes("forbidden: editor role required to create in this space")
 		}
 		var tags []string
@@ -1718,6 +1819,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		st["uptime_s"] = int64(time.Since(s.startedAt).Seconds())
 		st["sync_targets"] = s.exporter.Capabilities()
 		st["mcp_apps"] = true
+		st["version"] = s.Version()
+		if s.commit != "" {
+			st["commit"] = s.commit
+		}
 		if s.builder != nil {
 			st["builders"] = s.builder.Capabilities()
 		}
@@ -1741,7 +1846,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "use POST /mcp"})
 			return
 		}
-		if !s.tokenOK(r) {
+		if !s.tokenOK(r) || s.mcpCredentialRejected(r) {
 			if s.oauth != nil {
 				w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s"`, s.oauth.ResourceMetadataURL(r)))
 			}
@@ -1965,6 +2070,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"ai_enabled":       s.ai != nil && s.ai.Enabled(),
 			"browser_writes":   s.ai != nil && s.ai.BrowserWrites(),
 			"auth_required":    s.token != "" && (s.ai == nil || !s.ai.BrowserWrites()),
+			// MCP and API clients must send a credential (the browser exemption above does not apply to them).
+			"mcp_auth_required": s.token != "" || s.PrivateMode(),
+			// Private mode is on and this request has no valid credential: the UI must ask for one.
+			"locked":            s.privateLocked(r),
+			"private_mode":      s.PrivateMode(),
+			"token_set":         s.token != "",
+			"version":           s.Version(),
+			"commit":            s.commit,
 			"current_user":     s.requestUser(r),
 			"caller":           caller,
 			"policy":           polSummary,
@@ -1974,8 +2087,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"spaces":           visSp,
 			"providers":        s.ai.ProvidersPublic(),
 			"default_provider": s.ai.DefaultProviderID(),
-			"public_url":       s.publicURL,
-			"mcp_url":          s.publicURL + "/mcp",
+			"public_url":       s.baseURL(r),
+			"mcp_url":          s.baseURL(r) + "/mcp",
 			"sync_targets":     s.exporter.Capabilities(),
 			"storage_oauth":    s.exporter.OAuth().ProviderStatus(),
 		})

@@ -725,7 +725,7 @@ docker run -d --name chartes --restart unless-stopped \\
 }`,
   mcp: `# Streamable HTTP MCP (Claude Web/Desktop, ChatGPT, Cursor, VS Code)
 URL:    https://your-chartes-host/mcp
-Auth:   OAuth 2.1 + PKCE  (or Authorization: Bearer $CHARTES_TOKEN)
+Auth:   OAuth 2.1 + PKCE (sign-in asks for CHARTES_TOKEN), or Authorization: Bearer <CHARTES_TOKEN or ka_live_ API key>
 Skill:  https://chartes.ai/SKILL.md
 
 # Or stdio proxy for local CLI agents:
@@ -736,9 +736,10 @@ const AGENT_CFGS = {
   cursor: `{
   "mcpServers": {
     "chartes": {
+      "type": "http",
       "url": "http://localhost:4200/mcp",
       "headers": {
-        "Authorization": "Bearer \${CHARTES_TOKEN}"
+        "Authorization": "Bearer <CHARTES_TOKEN or ka_live_ API key>"
       }
     }
   }
@@ -750,8 +751,11 @@ Auth:   OAuth 2.1 + PKCE (auto-discovered via /.well-known/oauth-protected-resou
 
 # Optional project instructions:
 Follow https://chartes.ai/SKILL.md when creating dashboards, spreadsheets, decks, briefs, or diagrams.`,
-  stdio: `# Claude Code / Codex / local MCP hosts:
-CHARTES_TOKEN=replace-with-token chartes mcp --url http://localhost:4200`,
+  stdio: `# Claude Code:
+claude mcp add --transport http chartes http://localhost:4200/mcp --header "Authorization: Bearer <token-or-api-key>"
+
+# Codex / stdio-only MCP hosts:
+CHARTES_TOKEN=<token-or-api-key> chartes mcp --url http://localhost:4200`,
   docker: `docker run -d --name chartes -p 4200:4200 \\
   -v chartes_data:/data \\
   -e PUBLIC_URL=http://localhost:4200 \\
