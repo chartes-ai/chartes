@@ -827,19 +827,19 @@ func extractStringSliceClaim(v any) []string {
 }
 
 // matchesProxyTrust checks whether reverse-proxy / MCP gateway forwarded identity headers are trusted:
-// 1. Loopback always trusted (local reverse proxy / same-host MCP gateway), OR
-// 2. X-Gateway-Secret matches configured GatewaySecretHash (works across multi-hop clouds), OR
-// 3. Env CHARTES_TRUST_PROXY_HEADERS=true or SSOConfig.TrustProxyHeaders=true (and if TrustedProxyCIDRs
+// 1. X-Gateway-Secret matches configured GatewaySecretHash (works across multi-hop clouds), OR
+// 2. Env CHARTES_TRUST_PROXY_HEADERS=true or SSOConfig.TrustProxyHeaders=true (and if TrustedProxyCIDRs
 //    is non-empty, RemoteAddr IP MUST fall within one of the configured CIDRs).
+//
+// A loopback peer is NOT trusted on its own: a same-host reverse proxy or tunnel (nginx, Caddy,
+// cloudflared, Tailscale Funnel) connects from 127.0.0.1 and passes client-supplied headers through,
+// so trusting loopback let any internet caller sign in with a forged X-Forwarded-Email.
 func (s *Server) matchesProxyTrust(r *http.Request) bool {
 	host := strings.TrimSpace(r.RemoteAddr)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if ip != nil && ip.IsLoopback() {
-		return true
-	}
 	var sso SSOConfig
 	if s.rbac != nil {
 		sso = s.rbac.SSO()

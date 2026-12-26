@@ -187,3 +187,95 @@ func TestPreviewEndpointRespectsSpaceACLAndPrivateMode(t *testing.T) {
 		t.Fatalf("expected 401 for unauthenticated /preview in private mode, got %d", wPriv.Code)
 	}
 }
+
+// A same-host reverse proxy or tunnel (nginx, Caddy, cloudflared, Tailscale Funnel) connects from
+// 127.0.0.1 and forwards whatever identity headers the internet client sent. Loopback alone must
+// therefore never authenticate a caller.
+func TestLoopbackPeerDoesNotTrustForgedIdentityHeaders(t *testing.T) {
+	t.Setenv("CHARTES_TRUST_PROXY_HEADERS", "")
+	st, err := store.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	srv := New(st, nil, "super-secret-token", "https://workspace.example.com")
+
+	adminReq := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("X-Artifacts-Token", "super-secret-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	if r := adminReq(http.MethodPost, "/api/spaces", `{"name":"Finance","visibility":"restricted","allowed_groups":["finance@acme.com"]}`); r.Code != 201 {
+		t.Fatalf("create Finance space: %d %s", r.Code, r.Body.String())
+	}
+	if r := adminReq(http.MethodPost, "/api/artifacts", `{"id":"fin-secret","title":"Board P&L","type":"doc","folder":"Finance","content":"# Confidential"}`); r.Code != 201 {
+		t.Fatalf("create fin-secret: %d %s", r.Code, r.Body.String())
+	}
+
+	identityHeaders := []string{
+		"X-Forwarded-Preferred-Username",
+		"X-Forwarded-Email",
+		"X-Auth-Request-Email",
+		"Cf-Access-Authenticated-User-Email",
+		"Tailscale-User-Login",
+		"X-Forwarded-User",
+		"X-Auth-Request-User",
+		"Remote-User",
+	}
+	for _, remote := range []string{"127.0.0.1:40000", "[::1]:40000"} {
+		for _, h := range identityHeaders {
+			// Write with a forged identity and no token: must be refused.
+			req := httptest.NewRequest(http.MethodPost, "/api/artifacts", strings.NewReader(`{"id":"forged","title":"Forged","type":"doc","content":"x"}`))
+			req.RemoteAddr = remote
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(h, "cfo@acme.com")
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("forged %s from %s was accepted for a write: got %d %s", h, remote, rec.Code, rec.Body.String())
+			}
+
+			// Read of a restricted Space with forged identity + groups: must be refused.
+			req = httptest.NewRequest(http.MethodGet, "/api/artifacts/fin-secret", nil)
+			req.RemoteAddr = remote
+			req.Header.Set(h, "cfo@acme.com")
+			req.Header.Set("X-Forwarded-Groups", "finance@acme.com")
+			req.Header.Set("X-Workspace-Role", "admin")
+			rec = httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("forged %s from %s read a restricted Space: got %d %s", h, remote, rec.Code, rec.Body.String())
+			}
+
+			// MCP with a forged identity and no token: must be refused.
+			req = httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+			req.RemoteAddr = remote
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set(h, "cfo@acme.com")
+			rec = httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("forged %s from %s reached MCP: got %d %s", h, remote, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if _, err := st.Get("forged"); err == nil {
+		t.Fatalf("a forged-identity write created an artifact")
+	}
+
+	// The documented opt-in still works: an operator who fronts Chartes with an authenticating
+	// proxy turns trust on explicitly.
+	t.Setenv("CHARTES_TRUST_PROXY_HEADERS", "true")
+	req := httptest.NewRequest(http.MethodGet, "/api/artifacts/fin-secret", nil)
+	req.RemoteAddr = "127.0.0.1:40000"
+	req.Header.Set("X-Forwarded-Email", "cfo@acme.com")
+	req.Header.Set("X-Forwarded-Groups", "finance@acme.com")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("explicit proxy trust should admit a finance member: got %d %s", rec.Code, rec.Body.String())
+	}
+}
