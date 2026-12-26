@@ -9,7 +9,7 @@
   "containerDefinitions": [
     {
       "name": "chartes",
-      "image": "ghcr.io/chartes-ai/chartes:0.1.6",
+      "image": "ghcr.io/chartes-ai/chartes:0.1.7",
       "essential": true,
       "portMappings": [
         {

@@ -19,7 +19,7 @@ import (
 	csync "chartes/internal/sync"
 )
 
-const Version = "0.1.6"
+const Version = "0.1.7"
 
 // Commit is the short build commit, set by release builds with
 // -ldflags "-X main.Commit=<sha>". Empty for a plain go build.
