@@ -312,7 +312,7 @@ func BuildXLSXWithBrand(raw string, brand BrandTheme) ([]byte, error) {
 				default:
 					s := fmt.Sprint(x)
 					if strings.HasPrefix(s, "=") && len(s) > 1 {
-						formula := strings.TrimPrefix(s, "=")
+						formula := excelFormula(strings.TrimPrefix(s, "="))
 						fmt.Fprintf(&sheetXML, `<c r="%s" s="%d"><f>%s</f></c>`, ref, pickStyle(true, strings.Contains(formula, "!"), true), xmlEsc(formula))
 					} else {
 						fmt.Fprintf(&sheetXML, `<c r="%s" t="inlineStr" s="%d"><is><t>%s</t></is></c>`, ref, pickStyle(false, false, false), xmlEsc(s))

@@ -159,7 +159,7 @@ func ParseXLSX(data []byte) (string, error) {
 					maxC = cc
 				}
 				if strings.TrimSpace(c.F) != "" {
-					f := strings.TrimSpace(c.F)
+					f := typedFormula(strings.TrimSpace(c.F))
 					if !strings.HasPrefix(f, "=") {
 						f = "=" + f
 					}

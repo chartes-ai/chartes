@@ -2400,40 +2400,471 @@ function sheetGridByName(wb, name){
   const found = wb.sheets.find(s => String(s.name || '').trim().toLowerCase() === want);
   return found ? sheetToGrid(found) : null;
 }
-function evalCell(grid,r,c,depth=0,wb=SHEET_WB){
-  if(depth>16)return'#CYCLE';
+/* chartes-formula:begin (this block is kept byte-identical in index.html and mcp_app.html; see formula_sync_test.go) */
+const ChartesFormula = (() => {
+  class FErr { constructor(code) { this.code = code; } }
+  class FDate { constructor(n) { this.n = n; } }
+  class FRange { constructor(rows) { this.rows = rows; } flat() { return [].concat(...this.rows); } }
+  const ERR_RE = /^#(DIV\/0!|N\/A|NAME\?|VALUE!|REF!|NUM!|CYCLE|ERR)$/;
+  const DAY = 86400000, EPOCH = 25569;
+  const serialOf = (y, m, d) => Date.UTC(y, m - 1, d) / DAY + EPOCH;
+  const partsOf = n => { const t = new Date(Math.round((Math.floor(n) - EPOCH) * DAY)); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), wd: t.getUTCDay() }; };
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  const isoOf = n => { const p = partsOf(n); return pad(p.y, 4) + '-' + pad(p.m) + '-' + pad(p.d); };
+  function parseDate(s) {
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?.*)?$/.exec(s);
+    if (m) return serialOf(+m[1], +m[2], +m[3]) + (m[4] ? (+m[4] * 3600 + +m[5] * 60 + +(m[6] || 0)) / 86400 : 0);
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    if (m) return serialOf(+m[3], +m[1], +m[2]);
+    return null;
+  }
+
+  /* ---- tokenizer ---- */
+  function tokenize(src) {
+    const out = []; let i = 0;
+    while (i < src.length) {
+      if (src[i] === '$') { i++; continue; }
+      const ch = src[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      if (ch === '"') {
+        let s = ''; i++;
+        for (;;) {
+          if (i >= src.length) throw new FErr('#ERR');
+          if (src[i] === '"') { if (src[i + 1] === '"') { s += '"'; i += 2; continue; } i++; break; }
+          s += src[i++];
+        }
+        out.push({ t: 'str', v: s }); continue;
+      }
+      if (ch === "'") {
+        const j = src.indexOf("'!", i + 1); if (j < 0) throw new FErr('#ERR');
+        out.push({ t: 'sheet', v: src.slice(i + 1, j) }); i = j + 2; continue;
+      }
+      let m = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(src.slice(i));
+      if (m) { out.push({ t: 'num', v: Number(m[0]) }); i += m[0].length; continue; }
+      m = /^[A-Za-z_](?:[A-Za-z0-9_.]|\$(?=\d))*/.exec(src.slice(i)); // A$1: the anchor sits inside the name
+      if (m) {
+        const name = m[0].replace(/\$/g, ''); i += m[0].length;
+        if (src[i] === '!') { out.push({ t: 'sheet', v: name }); i++; continue; }
+        out.push({ t: 'id', v: name }); continue;
+      }
+      const two = src.substr(i, 2);
+      if (two === '<=' || two === '>=' || two === '<>') { out.push({ t: 'op', v: two }); i += 2; continue; }
+      if ('+-*/^&=<>(),:%;'.includes(ch)) { out.push({ t: 'op', v: ch === ';' ? ',' : ch }); i++; continue; }
+      throw new FErr('#ERR');
+    }
+    return out;
+  }
+
+  /* ---- parser (Excel precedence: compare < & < +- < * / < ^ < unary < %) ---- */
+  function parse(src) {
+    const toks = tokenize(src); let p = 0;
+    const peek = () => toks[p], isOp = v => toks[p] && toks[p].t === 'op' && toks[p].v === v;
+    const eat = v => { if (!isOp(v)) throw new FErr('#ERR'); p++; };
+    const cellRef = id => { const m = /^([A-Za-z]{1,3})(\d+)$/.exec(id); return m ? { col: m[1].toUpperCase(), row: parseInt(m[2], 10) } : null; };
+    const colRef = id => /^[A-Za-z]{1,3}$/.test(id) ? id.toUpperCase() : null;
+    function reference(sheet) {
+      const tk = peek(); if (!tk || tk.t !== 'id') throw new FErr('#ERR');
+      const a = cellRef(tk.v);
+      if (a) {
+        p++;
+        if (isOp(':')) {
+          p++; const t2 = peek(), b = t2 && t2.t === 'id' && cellRef(t2.v); if (!b) throw new FErr('#ERR'); p++;
+          return { k: 'range', sheet, a, b };
+        }
+        return { k: 'ref', sheet, a };
+      }
+      const c1 = colRef(tk.v);
+      if (c1 && toks[p + 1] && toks[p + 1].t === 'op' && toks[p + 1].v === ':') {
+        const t2 = toks[p + 2], c2 = t2 && t2.t === 'id' && colRef(t2.v); if (!c2) throw new FErr('#ERR'); p += 3;
+        return { k: 'range', sheet, a: { col: c1, row: 1 }, b: { col: c2, row: 0 } };
+      }
+      return null;
+    }
+    function primary() {
+      const tk = peek(); if (!tk) throw new FErr('#ERR');
+      if (tk.t === 'num') { p++; return { k: 'lit', v: tk.v }; }
+      if (tk.t === 'str') { p++; return { k: 'lit', v: tk.v }; }
+      if (tk.t === 'sheet') { p++; const r = reference(tk.v); if (!r) throw new FErr('#ERR'); return r; }
+      if (isOp('(')) { p++; const e = compare(); eat(')'); return e; }
+      if (tk.t === 'id') {
+        if (toks[p + 1] && toks[p + 1].t === 'op' && toks[p + 1].v === '(') {
+          p += 2; const args = [];
+          if (!isOp(')')) for (;;) { args.push(isOp(',') || isOp(')') ? { k: 'lit', v: null } : compare()); if (isOp(',')) { p++; continue; } break; }
+          eat(')');
+          return { k: 'call', name: tk.v.toUpperCase(), args };
+        }
+        const r = reference(null); if (r) return r;
+        const up = tk.v.toUpperCase();
+        if (up === 'TRUE' || up === 'FALSE') { p++; return { k: 'lit', v: up === 'TRUE' }; }
+        throw new FErr('#NAME?');
+      }
+      throw new FErr('#ERR');
+    }
+    function postfix() { let e = primary(); while (isOp('%')) { p++; e = { k: 'pct', e }; } return e; }
+    function unary() { if (isOp('-')) { p++; return { k: 'neg', e: unary() }; } if (isOp('+')) { p++; return unary(); } return postfix(); }
+    function power() { let l = unary(); while (isOp('^')) { p++; l = { k: 'bin', op: '^', l, r: unary() }; } return l; }
+    function term() { let l = power(); while (isOp('*') || isOp('/')) { const op = toks[p++].v; l = { k: 'bin', op, l, r: power() }; } return l; }
+    function sum() { let l = term(); while (isOp('+') || isOp('-')) { const op = toks[p++].v; l = { k: 'bin', op, l, r: term() }; } return l; }
+    function concat() { let l = sum(); while (isOp('&')) { p++; l = { k: 'bin', op: '&', l, r: sum() }; } return l; }
+    function compare() {
+      let l = concat();
+      while (toks[p] && toks[p].t === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(toks[p].v)) { const op = toks[p++].v; l = { k: 'bin', op, l, r: concat() }; }
+      return l;
+    }
+    const ast = compare(); if (p < toks.length) throw new FErr('#ERR');
+    return ast;
+  }
+
+  /* ---- value coercion ---- */
+  const colIdx = col => { let n = 0; for (let i = 0; i < col.length; i++) n = n * 26 + (col.charCodeAt(i) - 64); return n - 1; };
+  const blank = v => v === null || v === undefined || v === '';
+  function norm(v) { // a raw cell value from the host -> engine value
+    if (v === null || v === undefined || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : new FErr('#NUM!');
+    if (typeof v === 'boolean') return v;
+    if (v instanceof FErr || v instanceof FDate) return v;
+    const s = String(v);
+    if (ERR_RE.test(s)) return new FErr(s);
+    if (/^true$/i.test(s)) return true;
+    if (/^false$/i.test(s)) return false;
+    return s;
+  }
+  function scalar(v) { // ranges collapse to their first cell when one value is wanted
+    if (v instanceof FRange) v = v.rows.length && v.rows[0].length ? v.rows[0][0] : null;
+    if (v instanceof FErr) throw v;
+    return v;
+  }
+  function num(v) {
+    v = scalar(v);
+    if (blank(v)) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (v instanceof FDate) return v.n;
+    const s = String(v).trim();
+    const d = parseDate(s); if (d !== null) return d;
+    const pct = s.endsWith('%'), n = Number(s.replace(/[$,\s%]/g, ''));
+    if (s !== '' && !isNaN(n) && /\d/.test(s)) return pct ? n / 100 : n;
+    throw new FErr('#VALUE!');
+  }
+  function numOrNull(v) { try { return num(v); } catch (_) { return null; } }
+  function str(v) {
+    v = scalar(v);
+    if (blank(v)) return '';
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+    if (v instanceof FDate) return isoOf(v.n);
+    if (typeof v === 'number') return String(Math.round(v * 1e10) / 1e10);
+    return String(v);
+  }
+  function bool(v) {
+    v = scalar(v);
+    if (blank(v)) return false;
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'number') return v !== 0;
+    if (v instanceof FDate) return true;
+    throw new FErr('#VALUE!');
+  }
+  function cmp(a, b) { // -1 / 0 / 1 with Excel ordering: numbers < text < booleans
+    a = scalar(a); b = scalar(b);
+    if (a instanceof FDate) a = a.n; if (b instanceof FDate) b = b.n;
+    if (blank(a) && blank(b)) return 0;
+    if (blank(a)) a = typeof b === 'string' ? '' : typeof b === 'boolean' ? false : 0;
+    if (blank(b)) b = typeof a === 'string' ? '' : typeof a === 'boolean' ? false : 0;
+    // A date or number held as text still compares as a number against a number.
+    if (typeof a === 'number' && typeof b === 'string') { const n = numOrNull(b); if (n !== null) b = n; }
+    if (typeof b === 'number' && typeof a === 'string') { const n = numOrNull(a); if (n !== null) a = n; }
+    const rank = v => typeof v === 'number' ? 0 : typeof v === 'string' ? 1 : 2;
+    if (rank(a) !== rank(b)) return rank(a) < rank(b) ? -1 : 1;
+    if (typeof a === 'string') { a = a.toLowerCase(); b = b.toLowerCase(); }
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  function criterion(c) { // COUNTIF-style criterion -> predicate over cell values
+    c = scalar(c);
+    if (c instanceof FDate) c = c.n;
+    let op = '=', rhs = c;
+    if (typeof c === 'string') {
+      const m = /^(<=|>=|<>|<|>|=)(.*)$/.exec(c);
+      if (m) { op = m[1]; rhs = m[2]; }
+      if (typeof rhs === 'string') {
+        const n = rhs.trim() === '' ? null : numOrNull(rhs);
+        if (n !== null) rhs = n; else if (/^true$/i.test(rhs)) rhs = true; else if (/^false$/i.test(rhs)) rhs = false;
+      }
+    }
+    if (typeof rhs === 'string') {
+      const re = new RegExp('^' + rhs.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/~\*/g, '\u0001').replace(/~\?/g, '\u0002').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\u0001/g, '\\*').replace(/\u0002/g, '\\?') + '$', 'i');
+      if (op === '=') return v => rhs === '' ? blank(v) : (typeof v === 'string' && re.test(v));
+      if (op === '<>') return v => rhs === '' ? !blank(v) : !(typeof v === 'string' && re.test(v));
+      return v => typeof v === 'string' && test(cmp(v, rhs), op);
+    }
+    if (blank(rhs)) return v => blank(v);
+    return v => {
+      if (v instanceof FErr) return false;
+      if (v instanceof FDate) v = v.n;
+      if (typeof rhs === 'number' && typeof v === 'string') { const n = numOrNull(v); if (n === null) return op === '<>'; v = n; }
+      if (blank(v) || typeof v !== typeof rhs) return op === '<>';
+      return test(cmp(v, rhs), op);
+    };
+  }
+  const test = (c, op) => op === '=' ? c === 0 : op === '<>' ? c !== 0 : op === '<' ? c < 0 : op === '>' ? c > 0 : op === '<=' ? c <= 0 : c >= 0;
+
+  /* ---- function library ---- */
+  // Numbers out of a mix of ranges and scalars, the way SUM/AVERAGE see them:
+  // text and blanks inside a range are skipped, errors propagate.
+  function nums(args) {
+    const out = [];
+    for (const a of args) {
+      if (a instanceof FRange) { for (const v of a.flat()) { if (v instanceof FErr) throw v; if (typeof v === 'number') out.push(v); else if (v instanceof FDate) out.push(v.n); } }
+      else if (!blank(scalar(a))) out.push(num(a));
+    }
+    return out;
+  }
+  const all = args => [].concat(...args.map(a => a instanceof FRange ? a.flat() : [scalar(a)]));
+  const asRange = v => v instanceof FRange ? v : new FRange([[scalar(v)]]);
+  function ifs(args, start) { // rows matching every (range, criterion) pair from args[start]
+    if ((args.length - start) % 2 || args.length <= start) throw new FErr('#VALUE!');
+    let keep = null;
+    for (let i = start; i < args.length; i += 2) {
+      const cells = asRange(args[i]).flat(), pred = criterion(args[i + 1]);
+      if (keep === null) keep = cells.map(() => true);
+      if (cells.length !== keep.length) throw new FErr('#VALUE!');
+      cells.forEach((v, j) => { if (!pred(v)) keep[j] = false; });
+    }
+    return keep;
+  }
+  function pick(rangeArg, keep) {
+    const cells = asRange(rangeArg).flat(), out = [];
+    if (cells.length !== keep.length) throw new FErr('#VALUE!');
+    cells.forEach((v, j) => { if (!keep[j]) return; if (v instanceof FErr) throw v; if (typeof v === 'number') out.push(v); else if (v instanceof FDate) out.push(v.n); });
+    return out;
+  }
+  const add = a => a.reduce((x, y) => x + y, 0);
+  const roundTo = (n, d, f) => { const k = Math.pow(10, d); return f(n * k) / k; };
+  const today = () => { const t = new Date(); return serialOf(t.getFullYear(), t.getMonth() + 1, t.getDate()); };
+  function addMonths(n, k) { const p = partsOf(n), t = new Date(Date.UTC(p.y, p.m - 1 + k, 1)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return serialOf(t.getUTCFullYear(), t.getUTCMonth() + 1, Math.min(p.d, last)); }
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  function textFmt(v, fmt) {
+    const f = String(fmt);
+    if (/[yd]/i.test(f) || /m{3,}/i.test(f)) {
+      const p = partsOf(num(v));
+      return f.replace(/yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d/gi, t => {
+        switch (t.toLowerCase()) {
+          case 'yyyy': return pad(p.y, 4); case 'yy': return pad(p.y % 100);
+          case 'mmmm': return MONTHS[p.m - 1]; case 'mmm': return MONTHS[p.m - 1].slice(0, 3); case 'mm': return pad(p.m); case 'm': return String(p.m);
+          case 'dddd': return DAYS[p.wd]; case 'ddd': return DAYS[p.wd].slice(0, 3); case 'dd': return pad(p.d); default: return String(p.d);
+        }
+      });
+    }
+    const m = /[#0][#0,]*(\.[#0]+)?/.exec(f); if (!m) return str(v);
+    let n = num(v); if (f.includes('%')) n *= 100;
+    const dec = m[1] ? m[1].length - 1 : 0, body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: m[0].includes(',') });
+    return (n < 0 ? '-' : '') + f.slice(0, m.index) + body + f.slice(m.index + m[0].length);
+  }
+  function lookupIndex(needle, cells, mode) { // mode 0 exact, 1 largest <= needle, -1 smallest >= needle
+    let nv = scalar(needle), best = -1; if (nv instanceof FDate) nv = nv.n;
+    const wild = mode === 0 && typeof nv === 'string' && /[*?]/.test(nv) ? criterion(nv) : null;
+    for (let i = 0; i < cells.length; i++) {
+      let cv = cells[i]; if (cv instanceof FErr || blank(cv)) continue;
+      if (cv instanceof FDate) cv = cv.n;
+      if (wild) { if (wild(cv)) return i; continue; }
+      if (typeof nv === 'number' && typeof cv === 'string') { const n = numOrNull(cv); if (n === null) continue; cv = n; }
+      if (typeof nv !== typeof cv) continue;
+      const c = cmp(cv, nv);
+      if (c === 0) return i;
+      if (mode === 1 && c < 0) best = i;
+      if (mode === -1 && c > 0) best = i;
+    }
+    return best;
+  }
+  const lazy = { IF: 1, IFS: 1, IFERROR: 1, IFNA: 1, AND: 1, OR: 1, SWITCH: 1 };
+  const FN = {
+    SUM: a => add(nums(a)),
+    AVERAGE: a => { const n = nums(a); if (!n.length) throw new FErr('#DIV/0!'); return add(n) / n.length; },
+    MIN: a => { const n = nums(a); return n.length ? Math.min(...n) : 0; },
+    MAX: a => { const n = nums(a); return n.length ? Math.max(...n) : 0; },
+    MEDIAN: a => { const n = nums(a).sort((x, y) => x - y); if (!n.length) throw new FErr('#NUM!'); const h = n.length >> 1; return n.length % 2 ? n[h] : (n[h - 1] + n[h]) / 2; },
+    PRODUCT: a => nums(a).reduce((x, y) => x * y, 1),
+    COUNT: a => all(a).filter(v => typeof v === 'number' || v instanceof FDate).length,
+    COUNTA: a => all(a).filter(v => !blank(v)).length,
+    COUNTBLANK: a => all(a).filter(blank).length,
+    COUNTIF: a => ifs(a, 0).filter(Boolean).length,
+    COUNTIFS: a => ifs(a, 0).filter(Boolean).length,
+    SUMIF: a => add(pick(a.length > 2 ? a[2] : a[0], ifs(a.slice(0, 2), 0))),
+    SUMIFS: a => add(pick(a[0], ifs(a, 1))),
+    AVERAGEIF: a => { const n = pick(a.length > 2 ? a[2] : a[0], ifs(a.slice(0, 2), 0)); if (!n.length) throw new FErr('#DIV/0!'); return add(n) / n.length; },
+    AVERAGEIFS: a => { const n = pick(a[0], ifs(a, 1)); if (!n.length) throw new FErr('#DIV/0!'); return add(n) / n.length; },
+    MAXIFS: a => { const n = pick(a[0], ifs(a, 1)); return n.length ? Math.max(...n) : 0; },
+    MINIFS: a => { const n = pick(a[0], ifs(a, 1)); return n.length ? Math.min(...n) : 0; },
+    SUMPRODUCT: a => {
+      const cols = a.map(x => asRange(x).flat()); let t = 0;
+      if (cols.some(c => c.length !== cols[0].length)) throw new FErr('#VALUE!');
+      for (let i = 0; i < cols[0].length; i++) t += cols.reduce((x, c) => { const v = c[i]; if (v instanceof FErr) throw v; return x * (typeof v === 'number' ? v : typeof v === 'boolean' ? +v : 0); }, 1);
+      return t;
+    },
+    NOT: a => !bool(a[0]),
+    ROUND: a => { const n = num(a[0]), k = Math.pow(10, a.length > 1 ? num(a[1]) : 0); return Math.sign(n) * Math.round(Math.abs(n) * k + 1e-9) / k; },
+    ROUNDUP: a => { const n = num(a[0]); return Math.sign(n) * roundTo(Math.abs(n) - 1e-12, a.length > 1 ? num(a[1]) : 0, Math.ceil); },
+    ROUNDDOWN: a => { const n = num(a[0]); return Math.sign(n) * roundTo(Math.abs(n) + 1e-12, a.length > 1 ? num(a[1]) : 0, Math.floor); },
+    INT: a => Math.floor(num(a[0])),
+    TRUNC: a => Math.trunc(num(a[0])),
+    ABS: a => Math.abs(num(a[0])),
+    SIGN: a => Math.sign(num(a[0])),
+    SQRT: a => { const n = num(a[0]); if (n < 0) throw new FErr('#NUM!'); return Math.sqrt(n); },
+    POWER: a => Math.pow(num(a[0]), num(a[1])),
+    MOD: a => { const n = num(a[0]), d = num(a[1]); if (d === 0) throw new FErr('#DIV/0!'); return n - d * Math.floor(n / d); },
+    CEILING: a => { const s = a.length > 1 ? num(a[1]) : 1; return s === 0 ? 0 : Math.ceil(num(a[0]) / s - 1e-12) * s; },
+    FLOOR: a => { const s = a.length > 1 ? num(a[1]) : 1; if (s === 0) throw new FErr('#DIV/0!'); return Math.floor(num(a[0]) / s + 1e-12) * s; },
+    CONCAT: a => all(a).map(str).join(''),
+    CONCATENATE: a => all(a).map(str).join(''),
+    TEXTJOIN: a => { const skip = bool(a[1]); return all(a.slice(2)).filter(v => !(skip && blank(v))).map(str).join(str(a[0])); },
+    LEN: a => str(a[0]).length,
+    LEFT: a => str(a[0]).slice(0, a.length > 1 ? num(a[1]) : 1),
+    RIGHT: a => { const s = str(a[0]), n = a.length > 1 ? num(a[1]) : 1; return n <= 0 ? '' : s.slice(-n); },
+    MID: a => str(a[0]).substr(Math.max(0, num(a[1]) - 1), num(a[2])),
+    UPPER: a => str(a[0]).toUpperCase(),
+    LOWER: a => str(a[0]).toLowerCase(),
+    PROPER: a => str(a[0]).toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()),
+    TRIM: a => str(a[0]).trim().replace(/ +/g, ' '),
+    SUBSTITUTE: a => str(a[0]).split(str(a[1])).join(str(a[2])),
+    FIND: a => { const i = str(a[1]).indexOf(str(a[0]), a.length > 2 ? num(a[2]) - 1 : 0); if (i < 0) throw new FErr('#VALUE!'); return i + 1; },
+    SEARCH: a => { const i = str(a[1]).toLowerCase().indexOf(str(a[0]).toLowerCase(), a.length > 2 ? num(a[2]) - 1 : 0); if (i < 0) throw new FErr('#VALUE!'); return i + 1; },
+    EXACT: a => str(a[0]) === str(a[1]),
+    REPT: a => str(a[0]).repeat(Math.max(0, num(a[1]))),
+    VALUE: a => num(a[0]),
+    TEXT: a => textFmt(a[0], str(a[1])),
+    ISBLANK: a => blank(a[0] instanceof FRange ? a[0].flat()[0] : a[0]),
+    ISNUMBER: a => { const v = a[0] instanceof FRange ? a[0].flat()[0] : a[0]; return typeof v === 'number' || v instanceof FDate; },
+    ISTEXT: a => typeof (a[0] instanceof FRange ? a[0].flat()[0] : a[0]) === 'string',
+    ISERROR: a => (a[0] instanceof FRange ? a[0].flat()[0] : a[0]) instanceof FErr,
+    ISNA: a => { const v = a[0] instanceof FRange ? a[0].flat()[0] : a[0]; return v instanceof FErr && v.code === '#N/A'; },
+    NA: () => { throw new FErr('#N/A'); },
+    TODAY: () => new FDate(today()),
+    NOW: () => { const t = new Date(); return today() + (t.getHours() * 3600 + t.getMinutes() * 60 + t.getSeconds()) / 86400; },
+    DATE: a => new FDate(serialOf(num(a[0]), num(a[1]), num(a[2]))),
+    DATEVALUE: a => { const d = parseDate(str(a[0]).trim()); if (d === null) throw new FErr('#VALUE!'); return new FDate(Math.floor(d)); },
+    YEAR: a => partsOf(num(a[0])).y,
+    MONTH: a => partsOf(num(a[0])).m,
+    DAY: a => partsOf(num(a[0])).d,
+    WEEKDAY: a => partsOf(num(a[0])).wd + 1,
+    DAYS: a => Math.floor(num(a[0])) - Math.floor(num(a[1])),
+    EDATE: a => new FDate(addMonths(num(a[0]), num(a[1]))),
+    EOMONTH: a => { const p = partsOf(addMonths(num(a[0]), num(a[1]))); return new FDate(serialOf(p.y, p.m + 1, 0)); },
+    DATEDIF: a => {
+      const s = Math.floor(num(a[0])), e = Math.floor(num(a[1])), u = str(a[2]).toUpperCase(); if (s > e) throw new FErr('#NUM!');
+      if (u === 'D') return e - s;
+      const ps = partsOf(s), pe = partsOf(e), months = (pe.y - ps.y) * 12 + (pe.m - ps.m) - (pe.d < ps.d ? 1 : 0);
+      if (u === 'M') return months; if (u === 'Y') return Math.floor(months / 12);
+      throw new FErr('#NUM!');
+    },
+    MATCH: a => { const r = asRange(a[1]).flat(), i = lookupIndex(a[0], r, a.length > 2 ? Math.sign(num(a[2])) : 1); if (i < 0) throw new FErr('#N/A'); return i + 1; },
+    INDEX: a => {
+      const rg = asRange(a[0]); let r = a.length > 1 && !blank(scalar(a[1])) ? num(a[1]) : 0, c = a.length > 2 && !blank(scalar(a[2])) ? num(a[2]) : 0;
+      if (a.length < 3 && rg.rows.length === 1) { c = r; r = 1; }
+      r = r || 1; c = c || 1;
+      if (r < 1 || c < 1 || r > rg.rows.length || c > rg.rows[0].length) throw new FErr('#REF!');
+      return rg.rows[r - 1][c - 1];
+    },
+    VLOOKUP: a => {
+      const rg = asRange(a[1]), col = num(a[2]), approx = a.length > 3 ? bool(a[3]) : true;
+      if (col < 1 || !rg.rows.length || col > rg.rows[0].length) throw new FErr('#REF!');
+      const i = lookupIndex(a[0], rg.rows.map(r => r[0]), approx ? 1 : 0); if (i < 0) throw new FErr('#N/A');
+      return rg.rows[i][col - 1];
+    },
+    HLOOKUP: a => {
+      const rg = asRange(a[1]), row = num(a[2]), approx = a.length > 3 ? bool(a[3]) : true;
+      if (row < 1 || row > rg.rows.length) throw new FErr('#REF!');
+      const i = lookupIndex(a[0], rg.rows[0] || [], approx ? 1 : 0); if (i < 0) throw new FErr('#N/A');
+      return rg.rows[row - 1][i];
+    },
+    XLOOKUP: a => {
+      const i = lookupIndex(a[0], asRange(a[1]).flat(), 0), ret = asRange(a[2]).flat();
+      if (i < 0 || i >= ret.length) { if (a.length > 3) return a[3]; throw new FErr('#N/A'); }
+      return ret[i];
+    },
+  };
+  FN.AVG = FN.AVERAGE;
+
+  /* ---- evaluator ---- */
+  function evaluate(src, ctx) {
+    const range = (sheet, a, b) => {
+      const dims = ctx.dims(sheet); if (!dims) return new FErr('#REF!');
+      const c1 = Math.min(colIdx(a.col), colIdx(b.col)), c2 = Math.max(colIdx(a.col), colIdx(b.col));
+      let r1 = a.row, r2 = b.row === 0 ? dims.rows : b.row; if (r1 > r2) { const t = r1; r1 = r2; r2 = t; }
+      r2 = Math.min(r2, Math.max(dims.rows, r1));
+      const rows = [];
+      for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) row.push(norm(ctx.cell(sheet, c, r))); rows.push(row); }
+      return new FRange(rows);
+    };
+    const quiet = n => { try { return ev(n); } catch (e) { if (e instanceof FErr) return e; throw e; } };
+    function ev(n) {
+      switch (n.k) {
+        case 'lit': return n.v;
+        case 'ref': { if (!ctx.dims(n.sheet)) throw new FErr('#REF!'); const v = norm(ctx.cell(n.sheet, colIdx(n.a.col), n.a.row)); if (v instanceof FErr) throw v; return v; }
+        case 'range': { const r = range(n.sheet, n.a, n.b); if (r instanceof FErr) throw r; return r; }
+        case 'neg': return -num(ev(n.e));
+        case 'pct': return num(ev(n.e)) / 100;
+        case 'bin': {
+          const l = ev(n.l), r = ev(n.r);
+          switch (n.op) {
+            case '+': return num(l) + num(r);
+            case '-': return num(l) - num(r);
+            case '*': return num(l) * num(r);
+            case '/': { const d = num(r), x = num(l); if (d === 0) throw new FErr('#DIV/0!'); return x / d; }
+            case '^': return Math.pow(num(l), num(r));
+            case '&': return str(l) + str(r);
+            default: return test(cmp(l, r), n.op);
+          }
+        }
+        case 'call': {
+          const a = n.args;
+          if (lazy[n.name]) switch (n.name) {
+            case 'IF': return bool(ev(a[0])) ? (a.length > 1 ? ev(a[1]) : true) : (a.length > 2 ? ev(a[2]) : false);
+            case 'IFS': { for (let i = 0; i + 1 < a.length; i += 2) if (bool(ev(a[i]))) return ev(a[i + 1]); throw new FErr('#N/A'); }
+            case 'IFERROR': { const v = quiet(a[0]); return (v instanceof FErr || (v instanceof FRange && v.flat()[0] instanceof FErr)) ? (a.length > 1 ? ev(a[1]) : '') : v; }
+            case 'IFNA': { const v = quiet(a[0]); return v instanceof FErr && v.code === '#N/A' ? (a.length > 1 ? ev(a[1]) : '') : scalar(v); }
+            case 'AND': { let seen = false; for (const x of a) for (const v of all([ev(x)])) { if (blank(v) || typeof v === 'string') continue; if (v instanceof FErr) throw v; seen = true; if (!bool(v)) return false; } if (!seen) throw new FErr('#VALUE!'); return true; }
+            case 'OR': { let seen = false; for (const x of a) for (const v of all([ev(x)])) { if (blank(v) || typeof v === 'string') continue; if (v instanceof FErr) throw v; seen = true; if (bool(v)) return true; } if (!seen) throw new FErr('#VALUE!'); return false; }
+            case 'SWITCH': { const v = ev(a[0]); for (let i = 1; i + 1 < a.length; i += 2) if (cmp(v, ev(a[i])) === 0) return ev(a[i + 1]); if (a.length % 2 === 0) return ev(a[a.length - 1]); throw new FErr('#N/A'); }
+          }
+          const f = FN[n.name]; if (!f) throw new FErr('#NAME?');
+          const keepErr = n.name === 'ISERROR' || n.name === 'ISNA';
+          return f(a.map(x => keepErr ? quiet(x) : ev(x)));
+        }
+      }
+      throw new FErr('#ERR');
+    }
+    try {
+      let v = ev(parse(src));
+      if (v instanceof FRange) v = v.flat()[0];
+      if (v instanceof FErr) return v.code;
+      if (v instanceof FDate) return isoOf(v.n);
+      if (v === null || v === undefined) return 0;
+      if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+      if (typeof v === 'number') return isFinite(v) ? v : '#NUM!';
+      return v;
+    } catch (e) {
+      return e instanceof FErr ? e.code : '#ERR';
+    }
+  }
+  return { evaluate, isError: v => typeof v === 'string' && ERR_RE.test(v) };
+})();
+/* chartes-formula:end */
+function evalCell(grid,r,c,depth=0,wb=SHEET_WB,st){
+  // st is shared by one top-level call: memo of finished cells, cells in progress (cycle detection), other sheets' grids.
+  st=st||{memo:new Map(),busy:new Set(),ids:new Map(),named:new Map()};
   const raw=(grid[r]&&grid[r][c]!=null)?grid[r][c]:''; if(typeof raw==='number')return raw;
   const s=String(raw).trim(); if(!s.startsWith('='))return(s!==''&&!isNaN(Number(s)))?Number(s):s;
-  try{
-    let expr=s.slice(1).trim().replace(/\$/g,'');
-    const rangeVals=(targetGrid,a1,b1)=>{
-      if(!targetGrid)return[];
-      const m1=/^([A-Z]+)(\d+)$/i.exec(a1),m2=/^([A-Z]+)(\d+)$/i.exec(b1); if(!m1||!m2)return[];
-      const c1=colToIdx(m1[1].toUpperCase()),r1=parseInt(m1[2],10)-1,c2=colToIdx(m2[1].toUpperCase()),r2=parseInt(m2[2],10)-1,vs=[];
-      for(let rr=Math.min(r1,r2);rr<=Math.max(r1,r2);rr++)for(let cc=Math.min(c1,c2);cc<=Math.max(c1,c2);cc++){const v=evalCell(targetGrid,rr,cc,depth+1,wb);if(typeof v==='number'&&isFinite(v))vs.push(v);}
-      return vs;
-    };
-    expr=expr.replace(/\b(SUM|AVERAGE|AVG|MIN|MAX|COUNT)\((?:(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ .-]*))!)?([A-Z]+\d+):([A-Z]+\d+)\)/gi,(_,fn,qSh,uSh,a,b)=>{
-      const shName=qSh||uSh;
-      const tg=shName?sheetGridByName(wb,shName):grid;
-      const vs=rangeVals(tg,a,b),f=fn.toUpperCase(); if(f==='COUNT')return String(vs.length); if(!vs.length)return'0';
-      if(f==='SUM')return String(vs.reduce((x,y)=>x+y,0)); if(f==='AVERAGE'||f==='AVG')return String(vs.reduce((x,y)=>x+y,0)/vs.length);
-      if(f==='MIN')return String(Math.min(...vs)); if(f==='MAX')return String(Math.max(...vs)); return'0';
-    });
-    // Cross-sheet cell references: Assumptions!B4 or 'My Sheet'!C2
-    expr=expr.replace(/(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))!([A-Z]+)(\d+)\b/gi,(_,qSh,uSh,col,rowStr)=>{
-      const tg=sheetGridByName(wb,qSh||uSh);
-      if(!tg)return'0';
-      const v=evalCell(tg,parseInt(rowStr,10)-1,colToIdx(col.toUpperCase()),depth+1,wb);
-      return typeof v==='number'&&isFinite(v)?String(v):'0';
-    });
-    // Same-sheet cell references
-    expr=expr.replace(/\b([A-Z]+)(\d+)\b/g,(_,col,rowStr)=>{const v=evalCell(grid,parseInt(rowStr,10)-1,colToIdx(col.toUpperCase()),depth+1,wb);return typeof v==='number'&&isFinite(v)?String(v):'0';});
-    if(!/^[0-9eE+\-*/().,\s<>!=?:]+$/.test(expr))return'#ERR';
-    const val=Function('"use strict";return('+expr+');')();
-    if(typeof val==='number'){ return isFinite(val)?Math.round(val*10000)/10000:'#ERR'; }
-    return val;
-  }catch(_){return'#ERR';}
+  let gid=st.ids.get(grid); if(gid===undefined){gid=st.ids.size;st.ids.set(grid,gid);}
+  const key=gid+':'+r+':'+c; if(st.memo.has(key))return st.memo.get(key);
+  if(st.busy.has(key))return'#CYCLE';
+  const gridOf=name=>{ if(name==null)return grid; const k=String(name).trim().toLowerCase(); if(!st.named.has(k))st.named.set(k,sheetGridByName(wb,name)); return st.named.get(k); };
+  st.busy.add(key);
+  let val=ChartesFormula.evaluate(s.slice(1),{
+    dims:name=>{const g=gridOf(name);return g?{rows:g.length,cols:(g[0]||[]).length}:null;},
+    cell:(name,cc,rr)=>{const g=gridOf(name);return g?evalCell(g,rr-1,cc,depth+1,wb,st):'';}
+  });
+  st.busy.delete(key);
+  if(typeof val==='number')val=Math.round(val*10000)/10000;
+  st.memo.set(key,val); return val;
 }
 function fmtCell(val,hdr){
   if(typeof val!=='number'||!isFinite(val))return String(val??'');
